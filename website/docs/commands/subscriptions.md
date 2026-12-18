@@ -185,9 +185,15 @@ ascelerate sub availability <bundle-id> <product-id> --add CHN,RUS
 ascelerate sub availability <bundle-id> <product-id> --remove ITA
 ascelerate sub availability <bundle-id> <product-id> --available-in-new-territories true
 ascelerate sub availability <bundle-id> <product-id> --plan monthly --add DEU,FRA
+
+# Take it off sale, and sell it again
+ascelerate sub availability <bundle-id> <product-id> --remove all
+ascelerate sub availability <bundle-id> <product-id> --add all --available-in-new-territories true
 ```
 
 `--add` and `--remove` on a product without a list of its own start from the app's territories, so the product keeps them.
+
+`--remove all` (or `--remove-from-sale`) takes the product off sale, as **Remove from Sale** in App Store Connect does, and turns off new territories too, unless you pass `--available-in-new-territories true`. An approved product then reads Developer Removed from Sale, and `apps review submit` leaves it out, even with changes waiting for review. `--add all` sells it in the app's territories again. Removing the last territories by their codes is refused. With `--plan monthly`, list the territories to add; `--add all` is for the upfront plan only.
 
 Annual subscriptions can also be sold as **Monthly with 12-Month Commitment** (billed monthly; not offered in the United States and Singapore). That billing plan has its own territory list: add `--plan monthly` to view or edit it. Without `--plan`, the command manages the regular upfront plan.
 

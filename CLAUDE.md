@@ -208,7 +208,7 @@ ascelerate iap pricing override <bundle-id> <product-id> --price 5.99 --territor
 ascelerate iap pricing remove <bundle-id> <product-id> --territory FRA [--start-date YYYY-MM-DD] [-y]  # Drop a per-territory override (revert to auto-equalize, now or from the day)
 ascelerate iap pricing export <bundle-id> <product-id> [--output X]  # Export price schedule (base + manual prices) to JSON
 ascelerate iap pricing import <bundle-id> <product-id> [--file X] [--start-date X] [--snap] [-y]  # Apply exported schedule (wholesale replace; matches by customer price; --snap: nearest tier for a price that isn't one)
-ascelerate iap availability <bundle-id> <product-id> [--add X] [--remove X] [--available-in-new-territories true|false] [-y]  # View/update per-IAP territory availability
+ascelerate iap availability <bundle-id> <product-id> [--add X|all] [--remove X|all | --remove-from-sale] [--available-in-new-territories true|false] [-y]  # View/update per-IAP territory availability (--remove all = --remove-from-sale)
 ascelerate iap offer-code list <bundle-id> <product-id>           # List offer codes for an IAP
 ascelerate iap offer-code info <bundle-id> <product-id> <offer-code-id>  # Show details + price/code counts
 ascelerate iap offer-code create <bundle-id> <product-id> --name X --eligibility N,A,C --price 4.99 [--territory USA] [--equalize-all-territories] [-y]  # Create offer code with single-territory or fan-out prices
@@ -247,7 +247,7 @@ ascelerate sub pricing cancel <bundle-id> <product-id> --territories X,Y|all [--
 ascelerate sub pricing volume <bundle-id> <product-id> [--territory X] [--json]  # Volume tiers (per-seat prices from a seat count on) of current and planned prices
 ascelerate sub pricing volume-set <bundle-id> <product-id> --tiers 2:8.99,10:7.99|none [--price X] [--territory USA] [--equalize-all-territories] [--start-date X] [--preserve-current|--no-preserve-current] [--confirm-decrease] [-y]  # A price with tiers (Apple's equalization and price change preview)
 ascelerate sub multiseat <bundle-id> <product-id> [--enabled true|false] [--markets app-store,apple-business,apple-school|none] [--json] [-y]  # Multiseat purchasing and its markets
-ascelerate sub availability <bundle-id> <product-id> [--add X] [--remove X] [--available-in-new-territories true|false] [--plan upfront|monthly] [-y]  # View/update per-subscription territory availability (per billing plan)
+ascelerate sub availability <bundle-id> <product-id> [--add X|all] [--remove X|all | --remove-from-sale] [--available-in-new-territories true|false] [--plan upfront|monthly] [-y]  # View/update per-subscription territory availability (per billing plan; --remove all = --remove-from-sale)
 ascelerate sub intro-offer list <bundle-id> <product-id>          # List intro offers (free trials, intro discounts)
 ascelerate sub intro-offer create <bundle-id> <product-id> --mode FREE_TRIAL|PAY_AS_YOU_GO|PAY_UP_FRONT --duration X --periods N --territories USA,TUR|all [--price 4.99] [--start-date Y] [--end-date Y] [-y]  # Create intro offer (one request; price in the first territory, comparable elsewhere; conflicting territories skipped)
 ascelerate sub intro-offer update <bundle-id> <product-id> <offer-id> --end-date Y [-y]  # Update intro offer end date

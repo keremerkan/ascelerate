@@ -132,9 +132,15 @@ ascelerate iap availability <bundle-id> <product-id>
 ascelerate iap availability <bundle-id> <product-id> --add CHN,RUS
 ascelerate iap availability <bundle-id> <product-id> --remove ITA
 ascelerate iap availability <bundle-id> <product-id> --available-in-new-territories true
+
+# 販売を停止し、再び販売する
+ascelerate iap availability <bundle-id> <product-id> --remove all
+ascelerate iap availability <bundle-id> <product-id> --add all --available-in-new-territories true
 ```
 
 独自のリストがない製品に `--add` や `--remove` を使うと、アプリの国や地域から始めるため、製品はそれらを保持します。
+
+`--remove all`（または `--remove-from-sale`）は、App Store Connect の **Remove from Sale** と同じように製品の販売を停止します。`--available-in-new-territories true` を指定しない限り、新しい国や地域での販売もオフになります。承認済みの製品の状態は「Developer Removed from Sale」になり、審査待ちの変更があっても `apps review submit` の対象から外れます。`--add all` を使うと、アプリの国や地域で再び販売します。最後に残った国や地域をコードで削除することはできません。
 
 ## オファーコード
 

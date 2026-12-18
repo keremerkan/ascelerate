@@ -185,9 +185,15 @@ ascelerate sub availability <bundle-id> <product-id> --add CHN,RUS
 ascelerate sub availability <bundle-id> <product-id> --remove ITA
 ascelerate sub availability <bundle-id> <product-id> --available-in-new-territories true
 ascelerate sub availability <bundle-id> <product-id> --plan monthly --add DEU,FRA
+
+# Satıştan kaldır ve yeniden satışa sun
+ascelerate sub availability <bundle-id> <product-id> --remove all
+ascelerate sub availability <bundle-id> <product-id> --add all --available-in-new-territories true
 ```
 
 Kendi listesi olmayan bir üründe `--add` ve `--remove`, uygulamanın ülke veya bölgelerinden başlar; böylece ürün onları korur.
+
+`--remove all` (ya da `--remove-from-sale`), App Store Connect'teki **Remove from Sale** gibi ürünü satıştan kaldırır; `--available-in-new-territories true` belirtmediğiniz sürece yeni ülke veya bölgeleri de kapatır. Onaylanmış bir ürünün durumu bundan sonra "Developer Removed from Sale" olur ve `apps review submit`, inceleme bekleyen değişiklikleri olsa bile ürünü gönderime katmaz. `--add all`, ürünü uygulamanın ülke veya bölgelerinde yeniden satışa sunar. Kalan son ülke veya bölgeleri kodlarıyla kaldırmak reddedilir. `--plan monthly` ile eklenecek ülke veya bölgeleri tek tek belirtin; `--add all` yalnızca peşin ödemeli plan içindir.
 
 Yıllık abonelikler **12 ay taahhütlü aylık ödeme** olarak da sunulabilir (her ay faturalandırılır; ABD ve Singapur'da sunulmaz). Bu ödeme planının kendi bölge listesi vardır: Görüntülemek ya da düzenlemek için `--plan monthly` ekleyin. `--plan` olmadan komut normal peşin ödemeli planı yönetir.
 

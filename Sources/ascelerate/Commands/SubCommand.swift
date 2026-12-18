@@ -2006,8 +2006,10 @@ struct SubCommand: AsyncParsableCommand {
       discussion: """
         A subscription's availability is distinct from its app's. Use --add / --remove
         to change the per-subscription territory list; each edit replaces the whole
-        list. --plan monthly manages the "Monthly with 12-Month Commitment" billing
-        plan of an annual subscription instead of its regular (upfront) one.
+        list. --remove all (or --remove-from-sale) takes the plan off sale; --add all
+        sells the regular plan in the app's territories again. --plan monthly manages
+        the "Monthly with 12-Month Commitment" billing plan of an annual subscription
+        instead of its regular (upfront) one.
         """
     )
 
@@ -2018,11 +2020,14 @@ struct SubCommand: AsyncParsableCommand {
     @Argument(help: "The product identifier of the subscription.")
     var productID: String
 
-    @Option(name: .long, help: "Comma-separated territory codes to make available (e.g. CHN,RUS).")
+    @Option(name: .long, help: "Comma-separated territory codes to make available (e.g. CHN,RUS), or 'all' for the app's territories.")
     var add: String?
 
-    @Option(name: .long, help: "Comma-separated territory codes to make unavailable.")
+    @Option(name: .long, help: "Comma-separated territory codes to make unavailable, or 'all' to take the product off sale.")
     var remove: String?
+
+    @Flag(name: .customLong("remove-from-sale"), help: "Take the product off sale (the same as --remove all).")
+    var removeFromSale = false
 
     @Option(name: .customLong("available-in-new-territories"), help: "Auto-enable new territories Apple adds (true/false). Defaults to keeping the current setting.")
     var availableInNewTerritories: String?
@@ -2055,6 +2060,7 @@ struct SubCommand: AsyncParsableCommand {
           : "No per-subscription availability set — inherits the app's territories.",
         add: add,
         remove: remove,
+        removeFromSale: removeFromSale,
         availableInNewTerritories: availableInNewTerritories,
         verbose: verbose,
         fetchCurrent: {

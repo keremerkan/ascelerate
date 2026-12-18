@@ -203,7 +203,7 @@ ascelerate iap pricing export <app> <product-id> [--output prices.json]
 ascelerate iap pricing import <app> <product-id> [--file prices.json] [--snap]   # copy schedule from another product/app; --snap: nearest tier for a price that isn't one, listed
 
 # Per-IAP territory availability (independent of app's)
-ascelerate iap availability <app> <product-id> [--add CHN,RUS] [--remove ITA] [--available-in-new-territories true]
+ascelerate iap availability <app> <product-id> [--add CHN,RUS|all] [--remove ITA|all | --remove-from-sale] [--available-in-new-territories true]   # --remove-from-sale (= --remove all): off sale (confirm with the user); --add all --available-in-new-territories true: back on sale in the app's territories
 
 # Offer codes (one-time-use batches + custom codes)
 ascelerate iap offer-code list <app> <product-id>
@@ -270,7 +270,7 @@ ascelerate sub pricing volume-set <app> <product-id> --tiers 2:8.99,10:7.99 [--p
   [--preserve-current | --no-preserve-current] [--confirm-decrease]   # Apple previews each territory: raise / cut / mixed; --tiers none removes tiers
 
 # Per-subscription territory availability (independent of app's)
-ascelerate sub availability <app> <product-id> [--add CHN,RUS] [--remove ITA] [--available-in-new-territories true] [--plan upfront|monthly]   # monthly = "Monthly with 12-Month Commitment" plan (annual subs; not in USA/SGP); default upfront
+ascelerate sub availability <app> <product-id> [--add CHN,RUS|all] [--remove ITA|all | --remove-from-sale] [--available-in-new-territories true] [--plan upfront|monthly]   # all: as for iap availability (--add all: upfront only); monthly = "Monthly with 12-Month Commitment" plan (annual subs; not in USA/SGP); default upfront
 
 # Introductory offers (free trials + intro discounts for NEW subscribers)
 ascelerate sub intro-offer list <app> <product-id>

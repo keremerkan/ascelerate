@@ -43,12 +43,15 @@ public enum ReviewProducts {
   public static let readyStates: Set<String> = ["READY_TO_SUBMIT", "APPROVED"]
 
   /// The app's products and groups with a version waiting for App Review: in-app purchases, then
-  /// each group followed by its subscriptions. Products already with App Review, or taken off
-  /// sale, have none.
+  /// each group followed by its subscriptions. Products already with App Review have none, and
+  /// those taken off sale are left out.
   public static func pending(appID: String, client: ASCClient) async throws -> [Product] {
     async let purchases = InAppPurchases.list(appID: appID, client: client)
     async let groups = Subscriptions.groups(appID: appID, client: client)
-    let (allPurchases, allGroups) = try await (purchases, groups)
+    // One taken off sale keeps its pending version, but isn't waiting to go anywhere.
+    func isOnSale(_ state: String) -> Bool { Preflight.productState(state) != .skipped }
+    let (everyPurchase, allGroups) = try await (purchases, groups)
+    let allPurchases = everyPurchase.filter { isOnSale($0.state) }
 
     let purchaseVersions = try await boundedConcurrentMap(allPurchases, maxConcurrent: 4) { purchase in
       try await ProductVersions.pendingIAP(purchase.id, client: client)
@@ -62,10 +65,11 @@ public enum ReviewProducts {
     }
 
     for group in allGroups {
-      let subscriptionVersions = try await boundedConcurrentMap(group.subscriptions, maxConcurrent: 4) { subscription in
+      let onSale = group.subscriptions.filter { isOnSale($0.state) }
+      let subscriptionVersions = try await boundedConcurrentMap(onSale, maxConcurrent: 4) { subscription in
         try await ProductVersions.pendingSubscription(subscription.id, client: client)
       }
-      let subscriptions: [Product] = zip(group.subscriptions, subscriptionVersions).compactMap { subscription, pending in
+      let subscriptions: [Product] = zip(onSale, subscriptionVersions).compactMap { subscription, pending in
         pending.map {
           Product(
             kind: .subscription, id: subscription.id, name: subscription.name, productID: subscription.productID,

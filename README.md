@@ -1107,6 +1107,7 @@ ascelerate iap pricing import <other-bundle-id> <other-product-id> --file prices
 # Per-IAP territory availability (independent of the app's territories)
 ascelerate iap availability <bundle-id> <product-id>
 ascelerate iap availability <bundle-id> <product-id> --add CHN,RUS --remove ITA --available-in-new-territories true
+ascelerate iap availability <bundle-id> <product-id> --remove all   # take it off sale, also --remove-from-sale (--add all sells it again)
 
 # Offer codes (campaigns + redeem codes)
 ascelerate iap offer-code list <bundle-id> <product-id>
@@ -1188,6 +1189,7 @@ ascelerate sub pricing volume-set <bundle-id> <product-id> --tiers 2:8.99,10:7.9
 # Per-subscription territory availability (independent of the app's territories)
 ascelerate sub availability <bundle-id> <product-id>
 ascelerate sub availability <bundle-id> <product-id> --add CHN,RUS --remove ITA --available-in-new-territories true
+ascelerate sub availability <bundle-id> <product-id> --remove all   # take it off sale, also --remove-from-sale (--add all sells it again)
 ascelerate sub availability <bundle-id> <product-id> --plan monthly   # the "Monthly with 12-Month Commitment" plan of an annual subscription
 
 # Introductory offers (free trials and intro discounts for new subscribers)

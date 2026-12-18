@@ -1427,6 +1427,8 @@ struct IAPCommand: AsyncParsableCommand {
         An IAP's availability is distinct from the app's. By default an IAP inherits its
         app's territories. Use --add / --remove to change the per-IAP territory list.
         Each edit replaces the full availability schedule (wholesale POST).
+        --remove all (or --remove-from-sale) takes the IAP off sale; --add all sells it in
+        the app's territories again.
         """
     )
 
@@ -1437,11 +1439,14 @@ struct IAPCommand: AsyncParsableCommand {
     @Argument(help: "The product identifier of the in-app purchase.")
     var productID: String
 
-    @Option(name: .long, help: "Comma-separated territory codes to make available (e.g. CHN,RUS).")
+    @Option(name: .long, help: "Comma-separated territory codes to make available (e.g. CHN,RUS), or 'all' for the app's territories.")
     var add: String?
 
-    @Option(name: .long, help: "Comma-separated territory codes to make unavailable.")
+    @Option(name: .long, help: "Comma-separated territory codes to make unavailable, or 'all' to take the product off sale.")
     var remove: String?
+
+    @Flag(name: .customLong("remove-from-sale"), help: "Take the product off sale (the same as --remove all).")
+    var removeFromSale = false
 
     @Option(name: .customLong("available-in-new-territories"), help: "Auto-enable new territories Apple adds (true/false). Defaults to keeping the current setting.")
     var availableInNewTerritories: String?
@@ -1463,6 +1468,7 @@ struct IAPCommand: AsyncParsableCommand {
         missingNote: "No per-IAP availability set — inherits the app's territories.",
         add: add,
         remove: remove,
+        removeFromSale: removeFromSale,
         availableInNewTerritories: availableInNewTerritories,
         verbose: verbose,
         fetchCurrent: {

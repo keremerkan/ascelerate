@@ -7,18 +7,26 @@ import Foundation
 /// the app's territories"), prints it in view mode, or computes the add/remove set math,
 /// prints a change summary, confirms, and hands the final list to `post` for the
 /// wholesale schedule replacement. `missingNote` is the view-mode message when
-/// no availability is set.
+/// no availability is set. `--remove all` empties the list, which takes the product off sale
+/// (App Store Connect's Remove from Sale), and `--remove-from-sale` is the same; `--add all`
+/// adds the app's territories (`inherited`).
 func runProductAvailability(
   productID: String,
   missingNote: String,
   add: String?,
   remove: String?,
+  removeFromSale: Bool,
   availableInNewTerritories: String?,
   verbose: Bool,
   fetchCurrent: () async throws -> (availableInNew: Bool?, territories: [String])?,
   inherited: (() async throws -> [String]?)? = nil,
   post: (_ availableInNew: Bool, _ territories: [String]) async throws -> Void
 ) async throws {
+  if removeFromSale && remove != nil {
+    throw ValidationError("--remove-from-sale is --remove all; use it without --remove.")
+  }
+  let remove = removeFromSale ? "all" : remove
+
   // Fetch current availability
   var currentAvailableInNew: Bool?
   var currentTerritories: [String] = []
@@ -56,18 +64,37 @@ func runProductAvailability(
     print("Available in new territories: \(currentAvailableInNew == true ? "Yes" : currentAvailableInNew == false ? "No" : "—")")
     print()
     let sorted = currentTerritories.sorted()
+    if sorted.isEmpty {
+      print(yellow("Not for sale in any territory."))
+      return
+    }
     print("Available (\(sorted.count)):")
     printAvailabilityTerritories(sorted, verbose: verbose)
     return
   }
 
   // Edit mode — compute the new territory list
-  let addCodes = Set(add?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
-  let removeCodes = Set(remove?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
+  var addCodes = Set(add?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
+  var removeCodes = Set(remove?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
+  let addsAll = addCodes.contains("ALL")
+  let removesAll = removeCodes.contains("ALL")
+  if (addsAll && addCodes.count > 1) || (removesAll && (removeCodes.count > 1 || !addCodes.isEmpty)) || (addsAll && !removeCodes.isEmpty) {
+    throw ValidationError("'all' stands on its own: use --remove all (or --remove-from-sale) or --add all without other territory codes.")
+  }
 
   let overlap = addCodes.intersection(removeCodes)
   if !overlap.isEmpty {
     throw ValidationError("Territory codes in both --add and --remove: \(overlap.sorted().joined(separator: ", "))")
+  }
+
+  if addsAll {
+    guard let inherited else {
+      throw ValidationError("--add all isn't available for the monthly plan. List its territories with --add.")
+    }
+    guard let appTerritories = try await inherited(), !appTerritories.isEmpty else {
+      throw ValidationError("The app's availability couldn't be read. List the territories with --add.")
+    }
+    addCodes = Set(appTerritories)
   }
 
   // A product without availability of its own is sold where the app is: --add and --remove start
@@ -81,15 +108,19 @@ func runProductAvailability(
     print("\(productID) has no availability of its own; starting from the app's \(appTerritories.count) territories.")
   }
 
+  if removesAll { removeCodes = Set(currentTerritories) }
+
   var newTerritories = Set(currentTerritories)
   newTerritories.formUnion(addCodes)
   newTerritories.subtract(removeCodes)
 
-  let effectiveAvailableInNew = newAvailableInNewFlag ?? currentAvailableInNew ?? true
+  // A product taken off sale isn't sold in the territories Apple adds later either.
+  let effectiveAvailableInNew = newAvailableInNewFlag ?? (removesAll ? false : currentAvailableInNew ?? true)
   let finalList = newTerritories.sorted()
 
-  if finalList.isEmpty {
-    throw ValidationError("Cannot have zero available territories — at least one is required.")
+  // Off sale only when asked for by name, not by removing the last territories one by one.
+  if finalList.isEmpty && !removesAll && !currentTerritories.isEmpty {
+    throw ValidationError("This would leave no available territories. Use --remove all to take \(productID) off sale.")
   }
 
   // Summary
@@ -101,13 +132,18 @@ func runProductAvailability(
     print("Adding:    \(addedCodes.joined(separator: ", "))")
   }
   if !removedCodes.isEmpty {
-    print("Removing:  \(removedCodes.joined(separator: ", "))")
+    print("Removing:  \(removesAll ? "all \(removedCodes.count) territories" : removedCodes.joined(separator: ", "))")
   }
-  if addedCodes.isEmpty && removedCodes.isEmpty && newAvailableInNewFlag == nil {
+  if addedCodes.isEmpty && removedCodes.isEmpty && newAvailableInNewFlag == nil
+    && (!removesAll || !hasAvailability || currentAvailableInNew == false) {
     print("No changes.")
     return
   }
   print("New total available: \(finalList.count) territor\(finalList.count == 1 ? "y" : "ies")")
+  if removesAll {
+    print(yellow("This takes \(productID) off sale.")
+      + (inherited == nil ? "" : " To sell it again: --add all --available-in-new-territories true"))
+  }
   print()
 
   guard confirm("Apply this availability? [y/N] ") else {

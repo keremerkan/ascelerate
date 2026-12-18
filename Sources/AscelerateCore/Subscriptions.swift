@@ -474,7 +474,7 @@ public enum Subscriptions {
   }
 
   /// Replaces a billing plan's availability, creating it when the subscription has none
-  /// (`existingID` nil).
+  /// (`existingID` nil). No territories takes the plan off sale.
   public static func setAvailability(
     subscriptionID: String, plan: String = "UPFRONT", existingID: String?, availableInNewTerritories: Bool,
     territories: [String], client: ASCClient

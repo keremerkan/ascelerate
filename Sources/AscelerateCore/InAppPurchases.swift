@@ -383,7 +383,8 @@ public enum InAppPurchases {
       availableInNewTerritories: availability.attributes?.availableInNewTerritories ?? false, territories: territories)
   }
 
-  /// Replaces the purchase's availability (at least one territory).
+  /// Replaces the purchase's availability. No territories takes it off sale (an approved one
+  /// reads DEVELOPER_REMOVED_FROM_SALE then), as App Store Connect's Remove from Sale does.
   public static func setAvailability(
     purchaseID: String, availableInNewTerritories: Bool, territories: [String], client: ASCClient
   ) async throws {

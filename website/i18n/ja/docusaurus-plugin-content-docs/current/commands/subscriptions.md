@@ -185,9 +185,15 @@ ascelerate sub availability <bundle-id> <product-id> --add CHN,RUS
 ascelerate sub availability <bundle-id> <product-id> --remove ITA
 ascelerate sub availability <bundle-id> <product-id> --available-in-new-territories true
 ascelerate sub availability <bundle-id> <product-id> --plan monthly --add DEU,FRA
+
+# 販売を停止し、再び販売する
+ascelerate sub availability <bundle-id> <product-id> --remove all
+ascelerate sub availability <bundle-id> <product-id> --add all --available-in-new-territories true
 ```
 
 独自のリストがない製品に `--add` や `--remove` を使うと、アプリの国や地域から始めるため、製品はそれらを保持します。
+
+`--remove all`（または `--remove-from-sale`）は、App Store Connect の **Remove from Sale** と同じように製品の販売を停止します。`--available-in-new-territories true` を指定しない限り、新しい国や地域での販売もオフになります。承認済みの製品の状態は「Developer Removed from Sale」になり、審査待ちの変更があっても `apps review submit` の対象から外れます。`--add all` を使うと、アプリの国や地域で再び販売します。最後に残った国や地域をコードで削除することはできません。`--plan monthly` では、追加する国や地域を個別に指定します。`--add all` を使えるのは前払いプランだけです。
 
 年間サブスクリプションは**12か月契約の月払い**としても提供できます（毎月請求。米国とシンガポールでは提供されません）。この課金プランには独自の地域リストがあり、`--plan monthly` を付けると表示・編集できます。`--plan` を省略すると、通常の前払いプランが対象になります。
 

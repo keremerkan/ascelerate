@@ -132,9 +132,15 @@ ascelerate iap availability <bundle-id> <product-id>
 ascelerate iap availability <bundle-id> <product-id> --add CHN,RUS
 ascelerate iap availability <bundle-id> <product-id> --remove ITA
 ascelerate iap availability <bundle-id> <product-id> --available-in-new-territories true
+
+# Retirarlo de la venta y volver a venderlo
+ascelerate iap availability <bundle-id> <product-id> --remove all
+ascelerate iap availability <bundle-id> <product-id> --add all --available-in-new-territories true
 ```
 
 `--add` y `--remove` en un producto sin lista propia parten de los países o regiones de la app, así que el producto los conserva.
+
+`--remove all` (o `--remove-from-sale`) retira el producto de la venta, como **Remove from Sale** en App Store Connect, y desactiva también los países o regiones nuevos, salvo que indique `--available-in-new-territories true`. Un producto aprobado pasa entonces al estado «Developer Removed from Sale», y `apps review submit` lo deja fuera aunque tenga cambios pendientes de revisión. `--add all` vuelve a venderlo en los países o regiones de la app. No se permite quitar los últimos países o regiones por sus códigos.
 
 ## Códigos de oferta
 

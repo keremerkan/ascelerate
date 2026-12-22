@@ -14,6 +14,9 @@ public enum BetaTesters {
     public let state: String?
     /// The groups they're in, when read with them (`list` reads them).
     public let groupIDs: [String]
+    /// The builds given to them individually, when read with them (`list` reads them): a build
+    /// they test through a group isn't among them (seen 2026-12-22).
+    public let buildIDs: [String]
 
     public init(_ tester: Components.Schemas.BetaTester) {
       let attributes = tester.attributes
@@ -24,6 +27,7 @@ public enum BetaTesters {
       inviteType = attributes?.inviteType
       state = attributes?.state
       groupIDs = tester.relationships?.betaGroups?.data?.map(\.id) ?? []
+      buildIDs = tester.relationships?.builds?.data?.map(\.id) ?? []
     }
 
     /// The tester's name, or nil without one.
@@ -34,15 +38,16 @@ public enum BetaTesters {
   }
 
   /// The app's testers, or a group's (the group already scopes them to its app: the endpoint
-  /// refuses both filters together), by email, with their groups; `email` narrows them (Apple
-  /// matches it).
+  /// refuses both filters together), by email, with their groups and the builds given to
+  /// them individually; `email` narrows them (Apple matches it).
   public static func list(
     appID: String? = nil, groupID: String? = nil, email: String? = nil, client: ASCClient
   ) async throws -> [Tester] {
     try await ASCPaging.allPages(next: { $0.links.next }) {
       try await client.betaTestersGetCollection(query: .init(
         filterEmail: email.map { [$0] }, filterApps: groupID == nil ? appID.map { [$0] } : nil,
-        filterBetaGroups: groupID.map { [$0] }, sort: [.email], limit: 200, include: [.betaGroups], limitBetaGroups: 50
+        filterBetaGroups: groupID.map { [$0] }, sort: [.email], limit: 200, include: [.betaGroups, .builds],
+        limitBetaGroups: 50, limitBuilds: 50
       )).ok.body.json
     }.flatMap(\.data).map(Tester.init)
   }

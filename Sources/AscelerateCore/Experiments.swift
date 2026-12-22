@@ -142,10 +142,12 @@ public enum Experiments {
     ).ok.body.json.data.map(treatment)
   }
 
-  /// A test's treatment by name (any case) or ID.
+  /// A test's treatment by ID or name (any case); `Reference.Ambiguous` when several have the name.
   public static func treatment(_ ref: String, experimentID: String, client: ASCClient) async throws -> Treatment {
     let all = try await treatments(experimentID: experimentID, client: client)
-    guard let match = all.first(where: { $0.id == ref || $0.name.lowercased() == ref.lowercased() }) else {
+    guard let match = try Reference.find(
+      ref, in: all, kind: "treatment", id: \.id, name: \.name, label: { "\($0.name) (\($0.id))" })
+    else {
       throw LookupError.treatmentNotFound(ref, names: all.map(\.name))
     }
     return match

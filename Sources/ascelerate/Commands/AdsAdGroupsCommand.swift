@@ -161,21 +161,22 @@ extension AdsCommand {
             guard try await Ads.adGroups(campaignID: campaign.id ?? 0, ads, client: client).isEmpty else {
               throw ValidationError("\(campaign.name ?? "-") already has an ad group.")
             }
+            let name = self.name ?? "Automated"
             let running = campaign.status?.value1 == .enabled
             print("The automated ad group is created enabled" + (enabled ? "." : " (--enabled or not)."))
             if running {
               print(yellow("Warning:") + " \(campaign.name ?? "-") is running, so the group starts serving (and spending) as soon as it's created.")
             }
-            guard confirm("Create the automated ad group of \(campaign.name ?? "-"), enabled? [y/N] ") else {
+            guard confirm("Create the automated ad group '\(name)' of \(campaign.name ?? "-"), enabled? [y/N] ") else {
               print(yellow("Cancelled."))
               return
             }
             guard let created = try await unlessDryRunStopped({
               try await client.postAdgroups(
-                headers: .init(xApContext: Ads.context(ads)), body: .json(Ads.automatedAdGroup(campaignID: campaign.id ?? 0))
+                headers: .init(xApContext: Ads.context(ads)), body: .json(Ads.automatedAdGroup(campaignID: campaign.id ?? 0, name: name))
               ).ok.body.json.result
             }) else { return }
-            print(green("Created") + " ad group 'Automated' (ID \(created?.id.map(String.init) ?? "-")), enabled" + (running ? " and serving." : "; it serves once the campaign runs."))
+            print(green("Created") + " ad group '\(name)' (ID \(created?.id.map(String.init) ?? "-")), enabled" + (running ? " and serving." : "; it serves once the campaign runs."))
           }
           return
         }

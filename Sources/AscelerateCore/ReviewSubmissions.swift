@@ -345,3 +345,10 @@ extension ReviewSubmissions.Actor {
       type: type, name: name.isEmpty ? nil : name, email: attributes?.userEmail, apiKeyID: attributes?.apiKeyId)
   }
 }
+
+extension ASCError {
+  /// Whether App Store Connect refused the one item a request was about (400, 404, 409, 422), so
+  /// the rest of a list can still be tried; any other failure is the key, the rate limit or the
+  /// server.
+  public var isAboutTheItem: Bool { [400, 404, 409, 422].contains(statusCode) }
+}

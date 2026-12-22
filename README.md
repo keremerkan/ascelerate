@@ -374,7 +374,7 @@ ascelerate apps routing-coverage <bundle-id> --file coverage.geojson
 ### Localizations
 
 ```bash
-# View localizations (latest version by default)
+# View localizations (by default of the version being prepared, else the latest)
 ascelerate apps localizations view <bundle-id>
 ascelerate apps localizations view <bundle-id> --version 2.1.0 --locale en-US
 
@@ -583,7 +583,7 @@ ascelerate apps media library <bundle-id> --delete-unused
 ascelerate apps media library <bundle-id> --only APP_IPHONE_DUO --delete-unused
 ```
 
-`--only` narrows it to images that fit the given kinds, by asset category and pixel size: `PRODUCT_PAGE_HEADER`, `APP_STORE_SEARCH_RESULTS`, `APP_IPHONE_DUO`, a screenshot display type such as `APP_IPHONE_67`, or `UNFINISHED_UPLOADS` for uploads whose file never arrived, so the library can be cleaned one device type at a time. Images less than an hour old are always kept (an upload running at the same time may be about to place them), and a run that hits App Store Connect's hourly API limit stops and says how many are left.
+`--only` narrows it to images that fit the given kinds, by asset category and Apple's spec for them: `PRODUCT_PAGE_HEADER`, `APP_STORE_SEARCH_RESULTS`, `APP_IPHONE_DUO`, a screenshot display type such as `APP_IPHONE_67`, or `UNFINISHED_UPLOADS` for uploads whose file never arrived, so the library can be cleaned one device type at a time. Images less than an hour old are always kept (an upload running at the same time may be about to place them), and a run that hits App Store Connect's hourly API limit stops and says how many are left.
 
 Images that went through App Review are never deleted, and each one is checked again right before it is deleted.
 

@@ -21,7 +21,7 @@ ascelerate reviews list <bundle-id> --territory USA
 - `--territory` — レビューの地域コード（例：`USA`）でフィルタリングします。
 - `--sort` — `recent`（デフォルト）、`oldest`、`critical`（評価の低い順）、`best`（評価の高い順）。
 - `--unanswered` — 公開済みの返信がないレビューのみ。
-- `--limit` — 表示するレビューの最大数（デフォルト50、最大200）。
+- `--limit` — 表示するレビューの最大数（デフォルト50）。
 - `--json` — **レビューの全文とデベロッパ返信**を含む機械可読な出力。レビューごとに `info` を呼び出す必要がなくなります（[規約](../guides/automation.md#json-output)）。
 
 ## 詳細

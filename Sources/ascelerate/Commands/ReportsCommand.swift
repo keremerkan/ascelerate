@@ -210,12 +210,16 @@ extension ReportsCommand {
 
       // 2. Pick the report within the requested category.
       var reports = try await AscelerateCore.Analytics.reports(requestID: requestID, category: cat, client: client)
-      if let reportName {
+      if let reportName, !reports.isEmpty {
+        // A name that isn't there is a mistake, not a report still being made.
+        let names = reports.map(\.name).sorted()
         reports = reports.filter { $0.name == reportName }
+        guard !reports.isEmpty else {
+          throw ValidationError("No report named \"\(reportName)\" in \(category). Available: \(names.joined(separator: ", "))")
+        }
       }
       guard !reports.isEmpty else {
-        print(
-          "No reports available yet for \(category)\(reportName.map { " named \"\($0)\"" } ?? "").")
+        print("No reports available yet for \(category).")
         print("If you just created the request, Apple is still generating it — re-run in a few minutes.")
         return
       }

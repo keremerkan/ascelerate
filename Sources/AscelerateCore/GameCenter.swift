@@ -39,10 +39,13 @@ public enum GameCenter {
         ).ok.body.json.data
       }
     }) else { return nil }
+    let groupID = detail.relationships?.gameCenterGroup?.data?.id
+    let own = detail.relationships?.defaultLeaderboardV2?.data?.id
+    let groups = detail.relationships?.defaultGroupLeaderboardV2?.data?.id
+    // An app in a group opens on the group's leaderboard, the one `setDefaultLeaderboard` sets then.
     return Detail(
       id: detail.id, arcadeEnabled: detail.attributes?.arcadeEnabled ?? false,
-      defaultLeaderboardID: detail.relationships?.defaultLeaderboardV2?.data?.id ?? detail.relationships?.defaultGroupLeaderboardV2?.data?.id,
-      groupID: detail.relationships?.gameCenterGroup?.data?.id)
+      defaultLeaderboardID: groupID == nil ? own ?? groups : groups ?? own, groupID: groupID)
   }
 
   /// Whether an App Store version has Game Center on (App Store Connect's Game Center switch on

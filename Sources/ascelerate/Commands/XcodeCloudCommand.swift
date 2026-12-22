@@ -61,7 +61,8 @@ struct XcodeCloudCommand: AsyncParsableCommand {
     guard let number = Int(ref) else { return try await XcodeCloud.run(id: ref, client: client) }
     var link: String?
     repeat {
-      let page = try await XcodeCloud.runsPage(productID: product.id, link: link, pageSize: 200, client: client)
+      // 50 a page: the included workflows and branches stop at 50 per response.
+      let page = try await XcodeCloud.runsPage(productID: product.id, link: link, pageSize: 50, client: client)
       if let run = page.runs.first(where: { $0.number == number }) { return run }
       // Newest first: once past the number, it isn't there.
       if let last = page.runs.last?.number, last < number { break }
@@ -831,7 +832,7 @@ struct XcodeCloudCommand: AsyncParsableCommand {
       @Argument(help: "The run's number or ID.")
       var run: String
 
-      @Flag(name: .long, help: "Errors only (no warnings).")
+      @Flag(name: .long, help: "Errors and test failures only (no warnings).")
       var errors = false
 
       @OptionGroup var jsonOption: JSONOption
@@ -849,7 +850,7 @@ struct XcodeCloudCommand: AsyncParsableCommand {
         var entries: [Entry] = []
         for action in try await XcodeCloud.actions(runID: r.id, client: client) {
           entries += try await XcodeCloud.issues(actionID: action.id, client: client)
-            .filter { !errors || $0.type == "ERROR" }
+            .filter { !errors || ["ERROR", "TEST_FAILURE"].contains($0.type) }
             .map { Entry(action: action.name, issue: $0) }
         }
         if jsonOption.json { try printJSON(entries); return }

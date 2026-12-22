@@ -120,8 +120,7 @@ public enum ReviewProducts {
   }
 
   /// Adds the ready products that aren't in a draft yet to the draft `draftID`, groups before
-  /// their subscriptions. A product App Store Connect refuses (400, 404, 409, 422: about the
-  /// product itself) is collected and the rest still tried; any other failure (the key, the rate
+  /// their subscriptions. A product App Store Connect refuses (`ASCError.isAboutTheItem`) is collected and the rest still tried; any other failure (the key, the rate
   /// limit, the server) is thrown.
   public static func addReady(
     _ products: [Product], appID: String, platform: String, draftID: String, client: ASCClient
@@ -134,7 +133,7 @@ public enum ReviewProducts {
           product.draftItem, appID: appID, platform: platform, draftID: draftID, client: client)
         added.append(product)
       } catch {
-        guard let reply = ASCError.from(error), [400, 404, 409, 422].contains(reply.statusCode) else { throw error }
+        guard let reply = ASCError.from(error), reply.isAboutTheItem else { throw error }
         // Another draft took it meanwhile (Send Update adds each platform's version side by side,
         // and each platform has a draft of its own): it's on its way to App Review.
         if try await isInDraft(product, client: client) { continue }

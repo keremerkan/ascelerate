@@ -53,9 +53,10 @@ struct Ascelerate: AsyncParsableCommand {
     // printed instead of in blocks.
     setvbuf(stdout, nil, _IOLBF, 0)
 
-    // An ASCELERATE_DRY_RUN that's neither on nor off stops everything, before any request.
+    // An environment setting that can't be read stops everything, before any request.
     do {
       try ClientFactory.checkDryRunEnvironment()
+      try ClientFactory.checkRateLimitEnvironment()
     } catch {
       Ascelerate.exit(withError: error)
     }
@@ -150,8 +151,8 @@ struct Ascelerate: AsyncParsableCommand {
       msg += "\n  Hourly limit: \(rate.limit) requests"
       msg += "\n  Remaining:    \(rate.remaining) requests"
     }
-    if let cap = ProcessInfo.processInfo.environment["ASCELERATE_MAX_RATE_LIMIT_WAIT"] {
-      msg += "\n  Stopped waiting for it: ASCELERATE_MAX_RATE_LIMIT_WAIT allows \(cap) seconds in total."
+    if let cap = ClientFactory.maxRateLimitWait {
+      msg += "\n  Stopped waiting for it: ASCELERATE_MAX_RATE_LIMIT_WAIT allows \(cap.formatted(.number.grouping(.never))) seconds in total."
     } else {
       msg += "\n  Wait a few minutes before retrying."
     }
@@ -179,15 +180,17 @@ struct Ascelerate: AsyncParsableCommand {
 
   private static func formatURLError(_ error: URLError) -> String {
     let tag = stderrRed("Error:")
+    // GitHub for `update` and `install-skill`, a download's host, or the API.
+    let host = error.failingURL?.host() ?? "the server"
     switch error.code {
     case .notConnectedToInternet:
       return "\(tag) No internet connection."
     case .timedOut:
       return "\(tag) Request timed out. Check your connection and try again."
     case .cannotFindHost, .dnsLookupFailed:
-      return "\(tag) Could not reach App Store Connect API (DNS lookup failed)."
+      return "\(tag) Could not reach \(host) (DNS lookup failed)."
     case .cannotConnectToHost:
-      return "\(tag) Could not connect to App Store Connect API."
+      return "\(tag) Could not connect to \(host)."
     case .networkConnectionLost:
       return "\(tag) Network connection was lost during the request. Try again."
     case .secureConnectionFailed:

@@ -769,8 +769,9 @@ struct AppsCommand: AsyncParsableCommand {
         print()
         
         let build = try await selectBuild(
-          appID: app.id, versionID: appVersion.id, versionString: versionString,
+          appID: app.id, versionString: versionString,
           platform: versionPlatform(appVersion), client: client)
+        try await Builds.attach(buildID: build.id, toVersion: appVersion.id, client: client)
         let buildNumber = build.number ?? "unknown"
         let uploaded = build.uploadedDate.map { formatDate($0) } ?? "—"
         print()
@@ -833,7 +834,7 @@ struct AppsCommand: AsyncParsableCommand {
           try await Builds.attach(buildID: awaitedBuild.id, toVersion: appVersion.id, client: client)
           
           print()
-          success("Attached", "build \(pendingBuild) (uploaded \(uploaded)) to version \(versionString).")
+          success("Attached", "build \(pendingBuild) (uploaded \(uploadedOn)) to version \(versionString).")
           return
         }
         
@@ -949,7 +950,7 @@ struct AppsCommand: AsyncParsableCommand {
               completion: appAliasCompletion)
     var bundleID: String
     
-    @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
+    @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version rolling out (view, --pause, --resume, --complete) or the one being prepared (--enable, --disable).")
     var version: String?
 
     @OptionGroup var platformOption: PlatformOption
@@ -1743,17 +1744,20 @@ struct AppsCommand: AsyncParsableCommand {
           return
         }
 
-        // A build: the one attached, or one picked now (never under --yes).
+        // A build: the one attached, or one picked now (never under --yes) and attached after the
+        // confirmation.
         let attached = try await attachedBuild(versionID: appVersion.id, client: client)
         let build: String
+        var picked: Builds.Build?
         if let attached, let number = attached.attributes?.version {
           build = "\(number) (uploaded \(attached.attributes?.uploadedDate.map { formatDate($0) } ?? "—"))"
         } else {
           print("No build attached to version \(versionString). Select a build first:")
           print()
           let selected = try await selectBuild(
-            appID: app.id, versionID: appVersion.id, versionString: versionString, platform: platformValue, client: client)
-          build = "\(selected.number ?? "unknown") (just attached)"
+            appID: app.id, versionString: versionString, platform: platformValue, client: client)
+          picked = selected
+          build = "\(selected.number ?? "unknown") (attached when you confirm)"
           print()
         }
 
@@ -1769,9 +1773,7 @@ struct AppsCommand: AsyncParsableCommand {
             print("Submission: the open \(state == "UNRESOLVED_ISSUES" ? "submission with unresolved issues" : "draft") (\(id))")
             if !others.isEmpty {
               print("  It also holds, which goes to App Review with it:")
-              for item in others {
-                print("    \(formatFieldName(item.kind)): \(item.name ?? "—")\(item.state.map { " (\(formatState($0)))" } ?? "")")
-              }
+              for item in others { print("    \(submissionItemLine(item))") }
             }
           default:
             resubmit = false
@@ -1784,6 +1786,12 @@ struct AppsCommand: AsyncParsableCommand {
         print()
 
         // The writes.
+        if let picked {
+          _ = try await unlessDryRunStopped {
+            try await Builds.attach(buildID: picked.id, toVersion: appVersion.id, client: client)
+            print("Attached build \(picked.number ?? "unknown")")
+          }
+        }
         let submissionID: String
         switch plan {
           case .reuse(let id, _, let holdsVersion, _):
@@ -1885,7 +1893,9 @@ struct AppsCommand: AsyncParsableCommand {
         guard confirm("Add these to the submission? [y/N] ") else { return }
         let (added, refused) = try await ReviewProducts.addReady(
           products, appID: app.id, platform: platform, draftID: submissionID, client: client)
-        for product in added { print("  \(green("Added")) \(label(product))") }
+        if !ClientFactory.isDryRun {
+          for product in added { print("  \(green("Added")) \(label(product))") }
+        }
         for refusal in refused { print("  \(yellow("Refused")) \(label(refusal.product)): \(refusal.reason)") }
       }
 
@@ -1913,7 +1923,7 @@ struct AppsCommand: AsyncParsableCommand {
           do {
             try await ReviewSubmissions.add(item.reviewItem, appID: app.id, platform: platform, draftID: submissionID, client: client)
             if !ClientFactory.isDryRun { print("  \(green("Added")) \(item.noun) '\(item.name)'") }
-          } catch let error where ASCError.from(error)?.statusCode == 409 {
+          } catch let error where ASCError.from(error)?.isAboutTheItem == true {
             // One item Apple refuses (a missing language, say) shouldn't stop the submission.
             print("  \(yellow("Skipped")) \(item.noun) '\(item.name)': \(describeError(error))")
           }
@@ -1970,7 +1980,7 @@ struct AppsCommand: AsyncParsableCommand {
         print("Version:    \(versionString)")
         print("State:      unresolvedIssues")
         print("Items:      \(rejectedItems.count) rejected")
-        for item in rejectedItems { print("  \(formatFieldName(item.kind)): \(item.name ?? "—")") }
+        for item in rejectedItems { print("  \(submissionItemLine(item, state: false))") }
         
         if rejectedItems.isEmpty {
           print()
@@ -2048,10 +2058,17 @@ struct AppsCommand: AsyncParsableCommand {
 
         let state = submission.attributes?.state.map { formatState($0) } ?? "unknown"
 
+        // Every item goes back with it, not only a version.
+        let items = try await ReviewSubmissions.items(submissionID: submission.id, builds: false, client: client)
+
         print("Submission: \(submission.id)")
         print("Platform:   \(submission.attributes?.platform.map { formatState($0) } ?? "—")")
-        print("Version:    \(versionString)")
+        if items.isEmpty { print("Version:    \(versionString)") }
         print("State:      \(state)")
+        if !items.isEmpty {
+          print("Holds:")
+          for item in items { print("  \(submissionItemLine(item))") }
+        }
         print()
         guard confirm("Cancel this review submission? [y/N] ") else {
           cancelled()
@@ -2309,6 +2326,17 @@ struct AppsCommand: AsyncParsableCommand {
       try pickActiveAppInfo(from: await client.appsAppInfosGetToManyRelated(path: .init(id: appID)).ok.body.json.data)
     }
 
+    /// The active app info with its categories and its localizations.
+    static func activeAppInfo(
+      appID: String, client: ASCClient
+    ) async throws -> (Components.Schemas.AppInfo, [Components.Schemas.AppInfoLocalization]) {
+      do {
+        return try await AppInfos.activeWithLocalizations(appID: appID, client: client)
+      } catch let error as AppInfos.AppInfoError {
+        throw ValidationError(error.localizedDescription)
+      }
+    }
+
     static func pickActiveAppInfo(from appInfos: [Components.Schemas.AppInfo]) throws -> Components.Schemas.AppInfo {
       do {
         return try AppInfos.pickActive(from: appInfos)
@@ -2365,13 +2393,7 @@ struct AppsCommand: AsyncParsableCommand {
         
         let app = try await findApp(bundleID: bundleID, client: client)
         
-        let appInfo: Components.Schemas.AppInfo
-        let localizations: [Components.Schemas.AppInfoLocalization]
-        do {
-          (appInfo, localizations) = try await AppInfos.activeWithLocalizations(appID: app.id, client: client)
-        } catch let error as AppInfos.AppInfoError {
-          throw ValidationError(error.localizedDescription)
-        }
+        let (appInfo, localizations) = try await AppInfoCommand.activeAppInfo(appID: app.id, client: client)
         
         let appName = app.attributes?.name ?? bundleID
         let attrs = appInfo.attributes
@@ -2458,7 +2480,7 @@ struct AppsCommand: AsyncParsableCommand {
         if yes { autoConfirm = true }
         let client = try ClientFactory.makeClient()
         let app = try await findApp(bundleID: bundleID, client: client)
-        let appInfo = try await AppInfoCommand.findActiveAppInfo(appID: app.id, client: client)
+        let (appInfo, localizations) = try await AppInfoCommand.activeAppInfo(appID: app.id, client: client)
         try AppInfoCommand.checkEditable(appInfo)
         
         // The language named, or the app's primary one.
@@ -2472,25 +2494,28 @@ struct AppsCommand: AsyncParsableCommand {
         print("State: \(appInfo.attributes?.state.map { formatState($0) } ?? "—")")
         print()
         
+        // What changes, old → new. The language is matched without case ('en-us' is Apple's 'en-US').
+        var localization: Components.Schemas.AppInfoLocalization?
         if hasLocalizationFields, let wantedLocale {
-          print("Localization [\(localeName(wantedLocale))\(locale == nil ? ", the primary language" : "")]:")
-          if let v = name { print("  Name:               \(v)") }
-          if let v = subtitle { print("  Subtitle:           \(v)") }
-          if let v = privacyPolicyURL { print("  Privacy Policy URL: \(v)") }
-          if let v = privacyChoicesURL { print("  Privacy Choices URL: \(v)") }
+          guard let found = localizations.first(where: { $0.attributes?.locale?.lowercased() == wantedLocale.lowercased() }) else {
+            let known = localizations.compactMap(\.attributes?.locale).sorted().joined(separator: ", ")
+            throw ValidationError("No localization found for locale '\(wantedLocale)'. The app info has: \(known).")
+          }
+          localization = found
+          let old = found.attributes
+          printChanges("Localization [\(localeName(wantedLocale))\(locale == nil ? ", the primary language" : "")]:", [
+            changeLine("Name", old?.name, name),
+            changeLine("Subtitle", old?.subtitle, subtitle),
+            changeLine("Privacy Policy URL", old?.privacyPolicyUrl, privacyPolicyURL),
+            changeLine("Privacy Choices URL", old?.privacyChoicesUrl, privacyChoicesURL),
+          ])
         }
-        
         if hasCategoryFields {
-          if hasLocalizationFields { print() }
-          print("Categories:")
-          if let cat = primaryCategory {
-            print("  Primary Category:   \(cat)")
-          }
-          if let cat = secondaryCategory {
-            print("  Secondary Category: \(cat)")
-          }
+          printChanges("Categories:", [
+            changeLine("Primary Category", appInfo.relationships?.primaryCategory?.data?.id, primaryCategory),
+            changeLine("Secondary Category", appInfo.relationships?.secondaryCategory?.data?.id, secondaryCategory),
+          ])
         }
-        print()
         
         guard confirm("Apply updates? [y/N] ") else {
           cancelled()
@@ -2499,18 +2524,7 @@ struct AppsCommand: AsyncParsableCommand {
         print()
         
         // Update localization
-        if hasLocalizationFields {
-          // All of the app info's languages, matched without case ('en-us' is Apple's 'en-US').
-          let locsResponse = try await client.appInfosAppInfoLocalizationsGetToManyRelated(
-            path: .init(id: appInfo.id), query: .init(limit: 200)
-          ).ok.body.json
-          guard let localization = locsResponse.data.first(where: {
-            $0.attributes?.locale?.lowercased() == wantedLocale?.lowercased()
-          }) else {
-            let known = locsResponse.data.compactMap(\.attributes?.locale).sorted().joined(separator: ", ")
-            throw ValidationError("No localization found for locale '\(wantedLocale ?? "?")'. The app info has: \(known).")
-          }
-          
+        if let localization {
           let updated = try await AppInfos.updateLocalization(
             id: localization.id, name: name, subtitle: subtitle, privacyPolicyURL: privacyPolicyURL,
             privacyChoicesURL: privacyChoicesURL, client: client)
@@ -2795,6 +2809,14 @@ struct AppsCommand: AsyncParsableCommand {
         }
         print("  \("Kids Age Band".padding(toLength: maxLabel, withPad: " ", startingAt: 0))  \(kidsAgeBand)")
         print("  \("Age Rating Override".padding(toLength: maxLabel, withPad: " ", startingAt: 0))  \(ageOverride)")
+        // Few apps have these, so only when set.
+        for (label, value) in [
+          ("South Korea Override", attrs.koreaAgeRatingOverride.map { $0.replacingOccurrences(of: "_", with: " ").capitalized }),
+          ("GRAC Classification Number", attrs.gracRatingClassificationNumber),
+          ("Age Rating Info URL", attrs.developerAgeRatingInfoUrl),
+        ] {
+          if let value { print("  \(label.padding(toLength: max(maxLabel, label.count), withPad: " ", startingAt: 0))  \(value)") }
+        }
         }
       }
 
@@ -3666,10 +3688,13 @@ private func selectSubmission(
   return (submission, versionString(submission))
 }
 
-/// Fetches builds for the app matching the given version, prompts the user to pick one, and attaches it.
-/// Returns the selected build.
-@discardableResult
-private func selectBuild(appID: String, versionID: String, versionString: String?, platform: Platform? = nil, client: ASCClient) async throws -> Builds.Build {
+/// A review submission's item on one line: what it is, its name and its state.
+private func submissionItemLine(_ item: ReviewSubmissions.Item, state: Bool = true) -> String {
+  "\(formatFieldName(item.kind)): \(item.name ?? "—")\(state ? item.state.map { " (\(formatState($0)))" } ?? "" : "")"
+}
+
+/// Lists a version's latest builds and asks for one; attaching it is the caller's.
+private func selectBuild(appID: String, versionString: String?, platform: Platform? = nil, client: ASCClient) async throws -> Builds.Build {
   let builds = try await Builds.list(appID: appID, platform: platform, version: versionString, limit: 10, client: client)
   guard !builds.isEmpty else {
     if let v = versionString {
@@ -3700,9 +3725,6 @@ private func selectBuild(appID: String, versionID: String, versionString: String
     }
     selected = builds[choice - 1]
   }
-  
-  // Attach the build to the version
-  try await Builds.attach(buildID: selected.id, toVersion: versionID, client: client)
   
   return selected
 }

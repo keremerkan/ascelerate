@@ -76,7 +76,7 @@ ascelerate ads campaigns create --like "MyApp US" --name "MyApp US Max Conv" --m
 ascelerate ads campaigns create --app myapp --name "MyApp DE" --country DE --daily 20 --default-bid 1.00 --search-match off
 ```
 
-Kampanya, reklam grubuyla birlikte **duraklatılmış** olarak oluşturulur: Max Conversions için otomatik bir reklam grubu, `--default-bid` ile ise manuel bir reklam grubu. `--like`, mevcut bir kampanyanın uygulamasını, ülkelerini ve ayarlarını kopyalar. `--enabled` kampanyayı hemen başlatır.
+Kampanya, reklam grubuyla birlikte **duraklatılmış** olarak oluşturulur: Max Conversions için otomatik bir reklam grubu, `--default-bid` ile ise manuel bir reklam grubu. `--like`, mevcut bir kampanyanın uygulamasını, ülkelerini ve ayarlarını kopyalar. `--default-bid` ile ilk reklam grubunun ayarları da kopyalanır; onay sorusu bu grubu ve Search Match ayarını belirtir. `--enabled` kampanyayı hemen başlatır.
 
 Tutarlar (`--daily`, `--bid`, `--default-bid`, `--amount`, `--cpa-goal`) en fazla iki ondalık basamaklı rakamlar alır (`1.25` gibi) ve verildiği gibi gönderilir.
 

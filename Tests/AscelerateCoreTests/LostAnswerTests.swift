@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ASCKit
 @testable import AscelerateCore
@@ -35,6 +36,27 @@ import Testing
     let server = server { (404, #"{"errors": []}"#) }
     #expect(try await reissue(server).id == "new")
     #expect(server.requests.contains("POST /v1/profiles"))
+  }
+
+  /// An older profile of the same name isn't the new one when the create's answer is lost.
+  @Test func aLostCreateNeverAnswersWithAnOlderProfile() async throws {
+    let deleted = Mutex(false)
+    let server = FakeAppStoreConnect { method, path, _ in
+      switch (method, path) {
+        case ("GET", "/v1/profiles"):
+          return (200, Self.list(deleted.withLock { $0 } ? [Self.profile("twin")] : [Self.profile("old"), Self.profile("twin")]))
+        case ("DELETE", "/v1/profiles/old"):
+          deleted.withLock { $0 = true }
+          return (204, "")
+        case ("POST", "/v1/profiles"): throw URLError(.networkConnectionLost)
+        default: return (404, #"{"errors": []}"#)
+      }
+    }
+    let old = try #require(try await Profiles.list(client: server.client).first { $0.id == "old" })
+    let error = await #expect(throws: Profiles.ReissueError.self) {
+      try await Profiles.reissue(old, certificateIDs: ["C"], client: server.client)
+    }
+    guard case .createFailed? = error else { Issue.record("\(String(describing: error))"); return }
   }
 
   @Test func aProfileStillThereIsntRecreated() async throws {

@@ -240,6 +240,8 @@ screenshots/framed/
     └── ...
 ```
 
+A screenshot that can't be framed, or a device without a usable bezel, makes the command exit with 1 after the rest is done. Framed screenshots of devices no longer in the configuration are kept and named.
+
 Only devices with `frameDevice: true` are framed. Framing runs automatically after each language during `screenshot run`, or standalone via `screenshot frame`.
 
 ## Options
@@ -259,8 +261,9 @@ Only devices with `frameDevice: true` are framed. Framing runs automatically aft
 | `cleanBuild` | Run `clean` before building |
 | `headless` | Don't open the simulator windows (DeviceHub in Xcode 27, Simulator.app before) |
 | `helperPath` | Path to ScreenshotHelper.swift for version checking |
-| `launchArguments` | Extra launch arguments passed to the app |
-| `configuration` | Build configuration (e.g. Debug, Release) |
+| `launchArguments` | Extra launch arguments passed to the app (an entry with spaces is split into several; there's no quoting) |
+| `configuration` | Build configuration (default: Release) |
+| `derivedDataPath` | Where Xcode's build products are, when they aren't in the project's folder in `~/Library/Developer/Xcode/DerivedData` |
 | `testplan` | Xcode test plan name |
 | `numberOfRetries` | Number of times to retry failed languages — erases the simulator, re-localizes, reboots, and reruns tests. Only retries failed devices. Retried results are marked in the summary table. |
 | `stopAfterFirstError` | Stop after the first failure: the language in progress finishes on every device, the later languages aren't tried (a failed simulator preparation counts too); languages never tried show as not run |
@@ -271,13 +274,13 @@ Only devices with `frameDevice: true` are framed. Framing runs automatically aft
 | `deviceBezel` | Path to the device bezel PNG file, or a list of paths; each screenshot uses the bezel that fits its size (per-device) |
 | `runtime` | Pins the simulator when a device of that name is on several runtimes: a version such as `26.5` (per-device). Without it, the newest runtime's device is used, and `doctor` warns |
 | `udid` | Pins one simulator by its UDID (per-device) |
+| `framedOutputDirectory` | Output directory for framed screenshots (default: `{outputDirectory}/framed`) |
 
 Unknown keys are refused, by the run and by `doctor`, with the nearest known key suggested (`numberOfRetrys`: did you mean `numberOfRetries`?). A device listed twice, or `framedOutputDirectory` equal to `outputDirectory`, is refused too. Paths may start with `~`.
-| `framedOutputDirectory` | Output directory for framed screenshots (default: `{outputDirectory}/framed`) |
 
 ## More options
 
 Options the examples above don't show:
 
 - `screenshot run` `--languages`: only these of the configured languages (comma-separated, or the option repeated)
-- `screenshot create-helper` `--output`: where to write the helper file
+- `screenshot create-helper` `--output`: where to write the helper file (default: the configuration's `helperPath`, else `ascelerate/ScreenshotHelper.swift`)

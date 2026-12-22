@@ -319,6 +319,22 @@ struct GameCenterReorder<Item: GameCenterOrderedItem>: AsyncParsableCommand {
   }
 }
 
+/// The app's only platform, or the only one with a version App Review can take; otherwise
+/// --platform is needed (a submission made for the wrong platform can't be deleted).
+func defaultReviewPlatform(appID: String, client: ASCClient) async throws -> String {
+  let versions = try await ASCPaging.allPages(next: { $0.links.next }) {
+    try await client.appsAppStoreVersionsGetToManyRelated(path: .init(id: appID), query: .init(limit: 200)).ok.body.json
+  }.flatMap(\.data)
+  let platforms = Swift.Set(versions.compactMap { $0.attributes?.platform })
+  if platforms.count == 1, let only = platforms.first { return only }
+  let preparing = Swift.Set(versions.filter {
+    AscelerateCore.Preflight.submittableStates.contains($0.attributes?.appVersionState ?? "")
+  }.compactMap { $0.attributes?.platform })
+  if preparing.count == 1, let only = preparing.first { return only }
+  throw ValidationError(
+    "The app has \(platforms.sorted().map(formatState).joined(separator: ", ")) versions\(preparing.isEmpty ? "" : ", \(preparing.count) being prepared"); pass --platform.")
+}
+
 struct GameCenterSubmit<Item: GameCenterItem>: AsyncParsableCommand {
   static var configuration: CommandConfiguration {
     CommandConfiguration(
@@ -331,22 +347,6 @@ struct GameCenterSubmit<Item: GameCenterItem>: AsyncParsableCommand {
 
   @Option(name: .long, help: "The submission's platform: ios, macos, tvos, visionos (default: the app's platform, or the one with a version being prepared).")
   var platform: String?
-
-  /// The app's only platform, or the only one with a version App Review can take; otherwise
-  /// --platform is needed (a submission made for the wrong platform can't be deleted).
-  private func defaultPlatform(appID: String, client: ASCClient) async throws -> String {
-    let versions = try await ASCPaging.allPages(next: { $0.links.next }) {
-      try await client.appsAppStoreVersionsGetToManyRelated(path: .init(id: appID), query: .init(limit: 200)).ok.body.json
-    }.flatMap(\.data)
-    let platforms = Swift.Set(versions.compactMap { $0.attributes?.platform })
-    if platforms.count == 1, let only = platforms.first { return only }
-    let preparing = Swift.Set(versions.filter {
-      AscelerateCore.Preflight.submittableStates.contains($0.attributes?.appVersionState ?? "")
-    }.compactMap { $0.attributes?.platform })
-    if preparing.count == 1, let only = preparing.first { return only }
-    throw ValidationError(
-      "The app has \(platforms.sorted().map(formatState).joined(separator: ", ")) versions\(preparing.isEmpty ? "" : ", \(preparing.count) being prepared"); pass --platform.")
-  }
 
   @Flag(name: .shortAndLong, help: "Skip the confirmation prompt.")
   var yes = false
@@ -365,7 +365,7 @@ struct GameCenterSubmit<Item: GameCenterItem>: AsyncParsableCommand {
     if let given = self.platform {
       platform = try parsePlatform(given).rawValue
     } else {
-      platform = try await defaultPlatform(appID: appID, client: client)
+      platform = try await defaultReviewPlatform(appID: appID, client: client)
     }
     guard confirm("Add '\(item.displayName)' version \(version.version ?? 0) to the \(formatState(platform)) draft submission? [y/N] ") else {
       print(yellow("Cancelled."))

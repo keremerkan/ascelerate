@@ -60,12 +60,12 @@ public enum MediaDownload {
     let localizations = try await client.appStoreVersionsAppStoreVersionLocalizationsGetToManyRelated(
       path: .init(id: versionID), query: .init(limit: 200)
     ).ok.body.json.data
-    var result: [(locale: String, sets: [MediaSet])] = []
-    for localization in localizations {
-      guard let locale = localization.attributes?.locale, locales?.contains(locale.lowercased()) ?? true else { continue }
-      result.append((locale, try await sets(localizationID: localization.id, locale: locale, folders: folders, client: client)))
+    let wanted = localizations.compactMap { localization in
+      localization.attributes?.locale.map { (id: localization.id, locale: $0) }
+    }.filter { locales?.contains($0.locale.lowercased()) ?? true }
+    return try await boundedConcurrentMap(wanted, maxConcurrent: 4) { localization in
+      (localization.locale, try await sets(localizationID: localization.id, locale: localization.locale, folders: folders, client: client))
     }
-    return result
   }
 
   /// A language's sets: classic screenshots, library images, previews (only those of `folders`
@@ -121,9 +121,8 @@ public enum MediaDownload {
       }
     }
 
-    for set in try await LocalizationMedia.previewSets(on: .versionLocalization(localizationID), client: client) {
+    for (set, previews) in try await LocalizationMedia.previewSetsWithPreviews(localizationID: localizationID, client: client) {
       guard let previewType = set.attributes?.previewType, wanted("APP_\(previewType)") else { continue }
-      let previews = try await LocalizationMedia.previews(setID: set.id, client: client)
       guard !previews.isEmpty else { continue }
       let files = previews.enumerated().map { i, preview in
         let originalName = safeFileName(preview.attributes?.fileName, fallback: "\(preview.id).mp4")

@@ -177,9 +177,9 @@ public enum Ads {
   /// The automated ad group a Max Conversions campaign requires: Search Match, no keywords. The API
   /// rejects a bid strategy ("AdGroup cannot have a bid strategy") and a start time on it, although a
   /// web-created one reads back with both.
-  public static func automatedAdGroup(campaignID: Int64) -> Components.Schemas.AdGroupCreate {
+  public static func automatedAdGroup(campaignID: Int64, name: String = "Automated") -> Components.Schemas.AdGroupCreate {
     .init(
-      name: "Automated", campaignId: campaignID, pricingModel: .init(value1: .cpt),
+      name: name, campaignId: campaignID, pricingModel: .init(value1: .cpt),
       automatedKeywordsOptIn: true, status: .init(value1: .enabled), automatedKeywordsRequired: true
     )
   }
@@ -430,8 +430,10 @@ public enum Ads {
             ?? (1 << attempt), limit: options.maxSingleRateLimitWait)
         {
           // Within the process's allowance, or the 429 is returned.
-          if await RateLimitBudget.shared.take(wait, cap: options.maxRateLimitWait) {
-            options.onRateLimitWait?(wait)
+          let grant = await RateLimitBudget.shared.take(wait, cap: options.maxRateLimitWait)
+          if grant != .refused {
+            // Requests waiting side by side say it once.
+            if grant == .extended { options.onRateLimitWait?(wait) }
             try await Task.sleep(for: .seconds(wait))
             attempt += 1
             continue
@@ -447,17 +449,25 @@ public enum Ads {
 
 extension Ads {
   /// The seconds spent waiting out Apple Ads rate limits in this process, against
-  /// `Options.maxRateLimitWait`.
+  /// `Options.maxRateLimitWait`. Requests that wait at the same time spend it once: only what a
+  /// wait adds to the one under way counts.
   actor RateLimitBudget {
     static let shared = RateLimitBudget()
-    private var waited = 0
+    private var waited: TimeInterval = 0
+    private var waitingUntil = Date.distantPast
 
-    /// Takes `seconds` from the allowance; false when that would pass `cap` (nil: no cap).
-    func take(_ seconds: Int, cap: Int?) -> Bool {
-      guard let cap else { return true }
-      guard waited + seconds <= cap else { return false }
-      waited += seconds
-      return true
+    enum Grant { case refused, extended, covered }
+
+    /// Takes a wait of `seconds` from the allowance: `extended` when the process now waits (a
+    /// second or more) longer than it would have, `covered` when a wait under way takes as long,
+    /// `refused` when it would pass `cap` (nil: no cap).
+    func take(_ seconds: Int, cap: Int?, now: Date = .now) -> Grant {
+      let end = now.addingTimeInterval(TimeInterval(seconds))
+      let added = max(0, end.timeIntervalSince(max(waitingUntil, now)))
+      if let cap, waited + added > TimeInterval(cap) { return .refused }
+      waited += added
+      waitingUntil = max(waitingUntil, end)
+      return added >= 1 ? .extended : .covered
     }
   }
 }

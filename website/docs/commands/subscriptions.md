@@ -193,7 +193,7 @@ ascelerate sub availability <bundle-id> <product-id> --add all --available-in-ne
 
 `--add` and `--remove` on a product without a list of its own start from the app's territories, so the product keeps them.
 
-`--remove all` (or `--remove-from-sale`) takes the product off sale, as **Remove from Sale** in App Store Connect does, and turns off new territories too, unless you pass `--available-in-new-territories true`. An approved product then reads Developer Removed from Sale, and `apps review submit` leaves it out, even with changes waiting for review. `--add all` sells it in the app's territories again. Removing the last territories by their codes is refused. With `--plan monthly`, list the territories to add; `--add all` is for the upfront plan only.
+`--remove all` (or `--remove-from-sale`) takes the product off sale, as **Remove from Sale** in App Store Connect does, and turns off new territories too, unless you pass `--available-in-new-territories true`. An approved product then reads Developer Removed from Sale, and `apps review submit` leaves it out, even with changes waiting for review. `--add all` sells it in the app's territories again. Removing the last territories by their codes is refused. With `--plan monthly`, list the territories to add; `--add all` is for the upfront plan only. With `--plan`, `--remove all` takes only that plan off sale; the other one is still sold.
 
 Annual subscriptions can also be sold as **Monthly with 12-Month Commitment** (billed monthly; not offered in the United States and Singapore). That billing plan has its own territory list: add `--plan monthly` to view or edit it. Without `--plan`, the command manages the regular upfront plan.
 
@@ -373,4 +373,4 @@ Options the examples above don't show:
 - `sub availability` `--verbose`: show countries and regions by name
 - `sub offer-code create` `--auto-renew`, `--no-auto-renew`: whether the subscription renews after the offer (Apple's default when left out)
 - `sub offer-code gen-codes` `--environment`: PRODUCTION (default) or SANDBOX
-- `sub retention-message submit` `--platform`: the submission's platform (default ios)
+- `sub retention-message submit` `--platform`: the submission's platform (the app's only one, or the one with a version in preparation, unless given)

@@ -525,8 +525,9 @@ extension Ads {
     @Option(name: .long, help: "Only this campaign (name or ID).")
     var campaign: String?
 
-    func resolve(_ ads: AdsConfig) async throws -> Scope {
-      try await Scope.resolve(ads, app: app, campaign: campaign)
+    /// `names`: for a command that shows the apps' names (every App Store Connect app is read then).
+    func resolve(_ ads: AdsConfig, names: Bool = false) async throws -> Scope {
+      try await Scope.resolve(ads, app: app, campaign: campaign, names: names)
     }
   }
 

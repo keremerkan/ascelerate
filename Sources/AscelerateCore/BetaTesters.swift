@@ -115,19 +115,28 @@ public enum BetaTesters {
   /// when they hold commas ("Appleseed, Jane"). Blank lines, lines starting with #, and a header row
   /// (a first field without @) are skipped; App Store Connect's own export has this shape. An
   /// email listed again (in any case) is skipped too.
-  public static func parseCSV(_ content: String) -> [NewTester] {
+  public static func parseCSV(_ content: String) -> [NewTester] { readCSV(content).testers }
+
+  /// `parseCSV`'s testers, with the rows it left out: those without an email in the first column
+  /// (apart from a header in the first row, comments and blank lines) and emails listed again.
+  public static func readCSV(_ content: String) -> (testers: [NewTester], skipped: [String]) {
+    var skipped: [String] = []
     // An email listed twice is one tester (the first row's names): Apple would refuse the second.
     var seen = Set<String>()
-    return CSV.rows(content).compactMap { row in
+    let testers = CSV.rows(content).enumerated().compactMap { index, row -> NewTester? in
       let fields = row.map { $0.trimmingCharacters(in: .whitespaces) }
-      guard let first = fields.first, !first.hasPrefix("#"), first.contains("@"),
-        seen.insert(first.lowercased()).inserted
-      else { return nil }
+      guard let first = fields.first, !first.hasPrefix("#"), fields.contains(where: { !$0.isEmpty }) else { return nil }
+      guard first.contains("@"), seen.insert(first.lowercased()).inserted else {
+        // The first row without an email is the header, unless it has one further on.
+        if index > 0 || fields.contains(where: { $0.contains("@") }) { skipped.append(fields.joined(separator: ", ")) }
+        return nil
+      }
       return NewTester(
         email: fields[0],
         firstName: fields.count > 1 && !fields[1].isEmpty ? fields[1] : nil,
         lastName: fields.count > 2 && !fields[2].isEmpty ? fields[2] : nil)
     }
+    return (testers, skipped)
   }
 
   /// What each tester did over a period: sessions, crashes and feedback, by tester ID.

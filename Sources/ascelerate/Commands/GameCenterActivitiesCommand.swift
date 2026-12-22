@@ -490,7 +490,7 @@ extension GameCenterCommand {
         async let challengeList = GameCenter.challenges(owner: detail.owner, client: client)
         let board = try GameCenterCommand.find(leaderboard, in: try await leaderboardList)
         try Challenges.check(leaderboard: board, repeatable: repeatable, challenges: try await challengeList)
-        guard confirm("Create challenge \(id) '\(name)' on leaderboard '\(board.displayName)'? [y/N] ") else {
+        guard confirm("Create challenge \(id) '\(name)' on leaderboard '\(board.displayName)'\(repeatable ? ", repeatable" : "")? [y/N] ") else {
           print(yellow("Cancelled."))
           return
         }
@@ -532,7 +532,8 @@ extension GameCenterCommand {
         let (challenges, leaderboards) = try await (challengeList, leaderboardList)
         let c = try GameCenterCommand.find(arguments.item, in: challenges)
         let board = try leaderboard.map { try GameCenterCommand.find($0, in: leaderboards) }
-        if let resulting = board ?? leaderboards.first(where: { $0.id == c.leaderboardID }) {
+        // Only a change that touches the leaderboard's rules is checked against them.
+        if board != nil || repeatable != nil, let resulting = board ?? leaderboards.first(where: { $0.id == c.leaderboardID }) {
           try Challenges.check(leaderboard: resulting, repeatable: repeatable ?? c.repeatable, challenges: challenges, except: c.id)
         }
         var lines: [String] = []

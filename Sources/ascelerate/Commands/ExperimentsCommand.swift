@@ -407,7 +407,7 @@ struct ExperimentsCommand: AsyncParsableCommand {
         if yes { autoConfirm = true }
         let client = try ClientFactory.makeClient()
         let (_, experiment) = try await target.resolve(client)
-        guard confirm("Add treatment '\(name)' to '\(experiment.name)'? [y/N] ") else {
+        guard confirm("Add treatment '\(name)'\(appIcon.map { " with the app icon '\($0)'" } ?? "") to '\(experiment.name)'? [y/N] ") else {
           print(yellow("Cancelled."))
           return
         }
@@ -441,6 +441,7 @@ struct ExperimentsCommand: AsyncParsableCommand {
         let client = try ClientFactory.makeClient()
         let (_, experiment) = try await target.resolve(client)
         let t = try await ExperimentsCommand.treatment(treatment, experimentID: experiment.id, client: client)
+        printChanges("Update treatment '\(t.name)':", [changeLine("Name", t.name, name), changeLine("App icon", t.appIconName, appIcon)])
         guard confirm("Update treatment '\(t.name)'? [y/N] ") else {
           print(yellow("Cancelled."))
           return

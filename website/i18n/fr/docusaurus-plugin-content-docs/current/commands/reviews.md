@@ -21,7 +21,7 @@ Le tableau affiche l'identifiant de l'avis, la note en étoiles, la date, le ter
 - `--territory` — filtrer par territoire de l'avis (par ex. `USA`).
 - `--sort` — `recent` (par défaut), `oldest`, `critical` (note la plus basse en premier) ou `best` (la plus haute en premier).
 - `--unanswered` — uniquement les avis sans réponse publiée.
-- `--limit` — nombre maximal d'avis à afficher (50 par défaut, 200 au maximum).
+- `--limit` — nombre maximal d'avis à afficher (50 par défaut).
 - `--json` — sortie lisible par machine incluant le **texte complet des avis et les réponses du développeur**, ce qui évite d'appeler `info` pour chaque avis ([conventions](../guides/automation.md#json-output)).
 
 ## Détails

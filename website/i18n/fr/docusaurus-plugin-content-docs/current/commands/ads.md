@@ -76,7 +76,7 @@ ascelerate ads campaigns create --like "MyApp US" --name "MyApp US Max Conv" --m
 ascelerate ads campaigns create --app myapp --name "MyApp DE" --country DE --daily 20 --default-bid 1.00 --search-match off
 ```
 
-La campagne est créée **en pause**, avec son groupe d'annonces : un groupe automatisé pour Max Conversions, ou un groupe manuel avec `--default-bid`. `--like` reprend l'application, les pays et les réglages d'une campagne existante. `--enabled` la démarre immédiatement.
+La campagne est créée **en pause**, avec son groupe d'annonces : un groupe automatisé pour Max Conversions, ou un groupe manuel avec `--default-bid`. `--like` reprend l'application, les pays et les réglages d'une campagne existante. Avec `--default-bid`, les réglages de son premier groupe d'annonces sont repris aussi ; la confirmation indique ce groupe et le réglage Search Match. `--enabled` la démarre immédiatement.
 
 Les montants (`--daily`, `--bid`, `--default-bid`, `--amount`, `--cpa-goal`) prennent des chiffres avec deux décimales au plus, comme `1.25`, et sont envoyés tels quels.
 

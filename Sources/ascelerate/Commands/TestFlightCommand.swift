@@ -901,7 +901,13 @@ struct TestFlightCommand: AsyncParsableCommand {
         let filePath = try resolveFile(file, extension: "csv", prompt: "Select a CSV file")
         let content = try String(contentsOf: URL(fileURLWithPath: filePath), encoding: .utf8)
 
-        let testers = BetaTesters.parseCSV(content)
+        let (testers, skipped) = BetaTesters.readCSV(content)
+        if !skipped.isEmpty {
+          print(yellow("Skipped \(skipped.count) row(s)") + " without an email in the first column, or with one already listed:")
+          for row in skipped.prefix(10) { print("  \(row)") }
+          if skipped.count > 10 { print("  … and \(skipped.count - 10) more") }
+          print()
+        }
 
         guard !testers.isEmpty else {
           throw ValidationError("No testers found in \(filePath).")

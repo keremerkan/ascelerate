@@ -76,7 +76,7 @@ ascelerate ads campaigns create --like "MyApp US" --name "MyApp US Max Conv" --m
 ascelerate ads campaigns create --app myapp --name "MyApp DE" --country DE --daily 20 --default-bid 1.00 --search-match off
 ```
 
-キャンペーンは広告グループとともに**一時停止**の状態で作成されます。広告グループは、Max Conversions の場合は自動のもの、`--default-bid` を指定した場合は手動のものになります。`--like` を指定すると、既存のキャンペーンのアプリ、国または地域、設定をコピーします。`--enabled` を指定すると、すぐに配信を開始します。
+キャンペーンは広告グループとともに**一時停止**の状態で作成されます。広告グループは、Max Conversions の場合は自動のもの、`--default-bid` を指定した場合は手動のものになります。`--like` を指定すると、既存のキャンペーンのアプリ、国または地域、設定をコピーします。`--default-bid` と併用すると、最初の広告グループの設定もコピーされ、確認の際にそのグループ名と Search Match の設定が表示されます。`--enabled` を指定すると、すぐに配信を開始します。
 
 金額（`--daily`、`--bid`、`--default-bid`、`--amount`、`--cpa-goal`）は小数点以下2桁までの数字（`1.25` など）で指定し、そのまま送信されます。
 

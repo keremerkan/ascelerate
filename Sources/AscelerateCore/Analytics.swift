@@ -34,7 +34,6 @@ public enum Analytics {
   public struct Segment: Sendable, Hashable, Identifiable {
     public let id: String
     public let url: URL?
-    public let checksum: String?
     public let size: Int?
   }
 
@@ -193,7 +192,6 @@ extension Analytics.Segment {
   init(_ segment: Components.Schemas.AnalyticsReportSegment) {
     id = segment.id
     url = segment.attributes?.url.flatMap(URL.init(string:))
-    checksum = segment.attributes?.checksum
     size = segment.attributes?.sizeInBytes
   }
 }

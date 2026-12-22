@@ -215,10 +215,18 @@ extension ScreenshotConfig {
         problems.append("'\(key)'\(place)\(hint)")
       }
     }
-    check(mapping.keys.compactMap(\.string), against: known, in: "")
+    // The keys as the decoder sees them: `<<: *anchor` stands for the anchored mapping's.
+    func keys(_ mapping: Node.Mapping) -> [String] {
+      mapping.flatMap { key, value in
+        guard let name = key.string else { return [String]() }
+        guard name == "<<" else { return [name] }
+        return ([value.mapping] + (value.sequence?.map(\.mapping) ?? [])).compactMap(\.self).flatMap(keys)
+      }
+    }
+    check(keys(mapping), against: known, in: "")
     if let devices = mapping["devices"]?.sequence {
       for (i, device) in devices.enumerated() {
-        check(device.mapping?.keys.compactMap(\.string) ?? [], against: deviceKeys, in: " in device \(i + 1)")
+        check(device.mapping.map(keys) ?? [], against: deviceKeys, in: " in device \(i + 1)")
       }
     }
     guard problems.isEmpty else {

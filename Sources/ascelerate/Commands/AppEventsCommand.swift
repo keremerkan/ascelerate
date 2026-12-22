@@ -45,6 +45,12 @@ struct AppEventsCommand: AsyncParsableCommand {
   }
 
   /// Validates a `--deep-link` value; a typo'd URL must throw, not silently drop the field.
+  /// Up to ten territory codes, or how many there are.
+  static func territorySummary(_ territories: [String]?) -> String {
+    let codes = territories ?? []
+    return codes.count > 10 ? "\(codes.count) territories" : codes.sorted().joined(separator: ", ")
+  }
+
   static func parseDeepLink(_ value: String?) throws -> String? {
     guard let value else { return nil }
     guard let url = URL(string: value), url.scheme != nil else {
@@ -394,8 +400,18 @@ struct AppEventsCommand: AsyncParsableCommand {
         changeLine("Deep link", appEvent.deepLink, deepLinkValue),
         changeLine("Purchase requirement", appEvent.purchaseRequirement, purchaseRequirement),
         changeLine("Primary locale", appEvent.primaryLocale.map { localeName($0) }, primaryLocale.map { localeName($0) }),
-        schedules.map { "  Schedule: \($0.count) territory schedule\($0.count == 1 ? "" : "s") (\($0.map { "\($0.territories?.count ?? 0) territories" }.joined(separator: ", ")))" },
-      ].compactMap { $0 }
+      ].compactMap { $0 } + (schedules ?? []).enumerated().flatMap { index, new -> [String] in
+        let old = appEvent.schedules.indices.contains(index) ? appEvent.schedules[index] : nil
+        func date(_ label: String, _ path: KeyPath<AppEvents.Schedule, Date?>) -> String? {
+          new[keyPath: path] == old?[keyPath: path] ? nil
+            : changeLine(label, old?[keyPath: path].map { formatDate($0) }, new[keyPath: path].map { formatDate($0) })
+        }
+        return ["  Schedule\((schedules?.count ?? 0) > 1 ? " \(index + 1)" : "") (\(new.territories?.count ?? 0) territories):"]
+          + [date("  Publish start", \.publishStart), date("  Event start", \.eventStart), date("  Event end", \.eventEnd),
+            new.territories == old?.territories ? nil
+              : changeLine("  Territories", old.map { AppEventsCommand.territorySummary($0.territories) }, AppEventsCommand.territorySummary(new.territories))]
+          .compactMap { $0 }
+      }
       print("Update event '\(appEvent.referenceName)':")
       for line in lines { print(line) }
       print()

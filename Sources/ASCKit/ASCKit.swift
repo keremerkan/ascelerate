@@ -592,7 +592,9 @@ public enum ASCPaging {
     guard let link = next(first) else { return [first] }
     guard let links = offsetLinks(after: link) else {
       var pages = [first]
+      var seen: Set<String> = []
       while let link = next(pages[pages.count - 1]) {
+        guard seen.insert(link).inserted else { throw BadPageLink(link: link) }
         let page = try await page(link, fetch)
         pages.append(page)
         try await received?(page)

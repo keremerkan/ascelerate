@@ -88,7 +88,7 @@ extension Subscriptions {
     ))).created.body.json.data)
   }
 
-  /// Replaces an offer's prices.
+  /// Sets an offer's prices in the territories given; the others keep theirs.
   public static func setPromotionalOfferPrices(id: String, prices: [OfferPrice], client: ASCClient) async throws {
     let (localIDs, inlines) = promotionalOfferPrices(prices)
     _ = try await client.subscriptionPromotionalOffersUpdateInstance(

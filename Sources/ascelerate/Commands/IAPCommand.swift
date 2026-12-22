@@ -606,14 +606,12 @@ struct IAPCommand: AsyncParsableCommand {
         throw ValidationError("No updates specified. Use --name, --review-note, or --family-sharable.")
       }
 
-      var changes: [String] = []
-      if let v = name { changes.append("Name: \(v)") }
-      if let v = reviewNote { changes.append("Review Note: \(v)") }
-      if let v = familyVal { changes.append("Family Shareable: \(v ? "Yes" : "No")") }
-      print("Updates for '\(iap.name)':")
-      for c in changes { print("  \(c)") }
       if familyVal == true && iap.familySharable != true { print(yellow("⚠ Family Sharing can't be turned off again.")) }
-      print()
+      printChanges("Updates for '\(iap.name)':", [
+        changeLine("Name", iap.name, name),
+        changeLine("Review Note", iap.reviewNote, reviewNote),
+        changeLine("Family Shareable", iap.familySharable ? "Yes" : "No", familyVal.map { $0 ? "Yes" : "No" }),
+      ])
 
       guard confirm("Apply updates? [y/N] ") else {
         cancelled()
@@ -1478,6 +1476,7 @@ struct IAPCommand: AsyncParsableCommand {
         inherited: {
           try await AppAvailability.availability(appID: app.id, client: client)?.territories.filter(\.available).map(\.territoryID)
         },
+        client: client,
         post: { availableInNew, territories in
           try await InAppPurchases.setAvailability(
             purchaseID: iap.id, availableInNewTerritories: availableInNew, territories: territories, client: client)
@@ -1724,7 +1723,7 @@ struct IAPCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Number of codes to generate.")
       var count: Int
 
-      @Option(name: .long, help: "Expiration date in YYYY-MM-DD format.")
+      @Option(name: .long, help: "Expiration date in YYYY-MM-DD format.", transform: dayOption)
       var expires: String
 
       @Option(name: .long, help: "Environment. Valid values: PRODUCTION, SANDBOX. Defaults to PRODUCTION.")
@@ -1767,7 +1766,7 @@ struct IAPCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Total number of times this code can be redeemed.")
       var count: Int
 
-      @Option(name: .long, help: "Optional expiration date in YYYY-MM-DD format.")
+      @Option(name: .long, help: "Optional expiration date in YYYY-MM-DD format.", transform: dayOption)
       var expires: String?
 
       @Flag(name: .shortAndLong, help: "Skip confirmation prompts.")

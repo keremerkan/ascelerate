@@ -153,7 +153,7 @@ extension AdsCommand {
         jsonOption.activate()
         let ads = try Ads.config()
         let (start, end) = try await options.range.resolved(ads)
-        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign)
+        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign, names: false)
         let rows = try await Ads.withClient(ads) { client in
           try await Ads.perCampaign(scope) { campaignID in
             try await Ads.adGroupReportRows(
@@ -203,7 +203,7 @@ extension AdsCommand {
         jsonOption.activate()
         let ads = try Ads.config()
         let (start, end) = try await options.range.resolved(ads)
-        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign)
+        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign, names: false)
         let rows = try await Ads.withClient(ads) { client in
           try await Ads.perCampaign(scope) { campaignID in
             try await Ads.reportRows { pagination in
@@ -267,7 +267,7 @@ extension AdsCommand {
         jsonOption.activate()
         let ads = try Ads.config()
         let (start, end) = try await options.range.resolved(ads)
-        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign)
+        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign, names: false)
         let rows = try await Ads.withClient(ads) { client in
           try await Ads.perCampaign(scope) { campaignID in
             try await Ads.keywordReportRows(
@@ -332,7 +332,7 @@ extension AdsCommand {
         }
         let ads = try Ads.config()
         let (start, end) = try await options.range.resolved(ads)
-        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign)
+        let scope = try await Ads.Scope.resolve(ads, app: options.app, campaign: options.campaign, names: false)
         let rows = try await Ads.withClient(ads) { client in
           try await Ads.perCampaign(scope) { campaignID in
             try await Ads.searchTermReportRows(campaignID: campaignID, start: start, end: end, context: Ads.context(ads), client: client)

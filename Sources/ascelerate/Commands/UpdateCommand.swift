@@ -169,7 +169,11 @@ struct UpdateCommand: AsyncParsableCommand {
     }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try decoder.decode(Release.self, from: data)
+    do {
+      return try decoder.decode(Release.self, from: data)
+    } catch {
+      throw ValidationError("GitHub's answer for the latest release couldn't be read; try again later.")
+    }
   }
 
   /// Runs a system tool, returning its exit status and its output (standard error included).

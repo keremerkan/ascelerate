@@ -240,6 +240,8 @@ screenshots/framed/
     └── ...
 ```
 
+Si une capture ne peut pas être encadrée ou si un appareil n'a pas de contour utilisable, la commande se termine avec le code 1 une fois le reste terminé. Les captures encadrées d'appareils qui ne sont plus dans la configuration sont conservées et signalées.
+
 Seuls les appareils avec `frameDevice: true` sont encadrés. L'encadrement s'exécute automatiquement après chaque langue pendant `screenshot run`, ou de manière autonome via `screenshot frame`.
 
 ## Options
@@ -259,8 +261,9 @@ Seuls les appareils avec `frameDevice: true` sont encadrés. L'encadrement s'ex�
 | `cleanBuild` | Exécuter `clean` avant le build |
 | `headless` | Ne pas ouvrir les fenêtres du simulateur (DeviceHub depuis Xcode 27, Simulator.app avant) |
 | `helperPath` | Chemin vers ScreenshotHelper.swift pour la vérification de version |
-| `launchArguments` | Arguments de lancement supplémentaires passés à l'application |
-| `configuration` | Configuration de build (ex. Debug, Release) |
+| `launchArguments` | Arguments de lancement supplémentaires passés à l'application (une entrée contenant des espaces est divisée en plusieurs ; les guillemets ne l'évitent pas) |
+| `configuration` | Configuration de build (défaut : Release) |
+| `derivedDataPath` | Emplacement des produits de build de Xcode, s'ils ne sont pas dans le dossier du projet sous `~/Library/Developer/Xcode/DerivedData` |
 | `testplan` | Nom du plan de test Xcode |
 | `numberOfRetries` | Nombre de tentatives pour les langues échouées — réinitialise le simulateur, re-localise, redémarre et relance les tests. Seuls les appareils en échec sont relancés. Les résultats relancés sont marqués dans le tableau récapitulatif. |
 | `stopAfterFirstError` | S'arrêter après le premier échec : la langue en cours se termine sur tous les appareils, les langues suivantes ne sont pas essayées (une préparation de simulateur ratée compte aussi) ; les langues jamais essayées apparaissent comme non exécutées |
@@ -271,13 +274,13 @@ Seuls les appareils avec `frameDevice: true` sont encadrés. L'encadrement s'ex�
 | `deviceBezel` | Chemin vers le fichier PNG de contour d'appareil, ou liste de chemins ; chaque capture utilise le contour adapté à sa taille (par appareil) |
 | `runtime` | Fixe le simulateur quand un appareil de ce nom existe sur plusieurs runtimes : une version comme `26.5` (par appareil). Sans elle, l'appareil du runtime le plus récent est utilisé et `doctor` avertit |
 | `udid` | Fixe un simulateur par son UDID (par appareil) |
+| `framedOutputDirectory` | Répertoire de sortie pour les captures encadrées (défaut : `{outputDirectory}/framed`) |
 
 Les clés inconnues sont refusées, par l'exécution et par `doctor`, avec la clé connue la plus proche suggérée (`numberOfRetrys` : vouliez-vous dire `numberOfRetries` ?). Un appareil listé deux fois, ou un `framedOutputDirectory` égal à `outputDirectory`, est aussi refusé. Les chemins peuvent commencer par `~`.
-| `framedOutputDirectory` | Répertoire de sortie pour les captures encadrées (défaut : `{outputDirectory}/framed`) |
 
 ## Autres options
 
 Options que les exemples ci-dessus ne montrent pas :
 
 - `screenshot run` `--languages` : seulement ces langues parmi celles configurées (séparées par des virgules, ou l'option répétée)
-- `screenshot create-helper` `--output` : où écrire le fichier du helper
+- `screenshot create-helper` `--output` : où écrire le fichier du helper (par défaut, le `helperPath` de la configuration, sinon `ascelerate/ScreenshotHelper.swift`)

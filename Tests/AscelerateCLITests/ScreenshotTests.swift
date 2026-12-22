@@ -18,6 +18,22 @@ import Testing
     try ScreenshotConfig.checkKeys("devices:\n  - simulator: iPhone\n    deviceBezel: a.png\n", known: known)
   }
 
+  @Test func mergedKeysCountAsTheMappingsOwn() throws {
+    let known = ["scheme", "devices"]
+    try ScreenshotConfig.checkKeys("scheme: A\ndevices:\n  - &a\n    simulator: iPhone\n  - <<: *a\n    simulator: iPad\n", known: known)
+    #expect(throws: (any Error).self) {
+      try ScreenshotConfig.checkKeys("devices:\n  - &a\n    simulator: iPhone\n    deviceBezle: a.png\n  - <<: *a\n", known: known)
+    }
+  }
+
+  @Test func theSchemesSimulatorTestRunIsChosen() {
+    let names = ["Other_iphonesimulator27.0.xctestrun", "App_iphoneos27.0.xctestrun", "App_Shots_iphonesimulator27.0.xctestrun", "App_Unit_iphonesimulator27.0.xctestrun"]
+    #expect(ScreenshotTestRunner.fitting(names, scheme: "App", testplan: "Shots") == ["App_Shots_iphonesimulator27.0.xctestrun"])
+    #expect(ScreenshotTestRunner.fitting(names, scheme: "App", testplan: nil).count == 2)
+    // A rule that would leave none is passed over.
+    #expect(ScreenshotTestRunner.fitting(["X.xctestrun"], scheme: "App", testplan: nil) == ["X.xctestrun"])
+  }
+
   /// An opaque frame with a transparent screen hole of `screen`'s size, `border` px around it.
   func bezel(screen: (Int, Int), border: Int = 20) -> CGImage {
     let (w, h) = (screen.0 + 2 * border, screen.1 + 2 * border)

@@ -60,13 +60,32 @@ public enum CustomerReviews {
     public let next: String?
   }
 
-  /// A page of reviews (up to 200) with their responses: the first one, or the one `after` links to.
+  /// A page of reviews (up to 200; over 50, some may come without their response) with their
+  /// responses: the first one, or the one `after` links to.
   public static func page(
     appID: String, filter: Filter = Filter(), sort: Sort = .recent, limit: Int = 50, after link: String? = nil,
     client: ASCClient
   ) async throws -> Page {
     let response = try await ASCPaging.page(link) { try await fetch(appID: appID, filter: filter, sort: sort, limit: limit, client: client) }
     return Page(reviews: reviews(in: response), total: response.meta?.paging.total, next: response.links.next)
+  }
+
+  /// Up to `limit` reviews with their responses, read 50 a page: the included responses stop at 50,
+  /// and a review whose response is cut would read as unanswered.
+  public static func list(
+    appID: String, filter: Filter = Filter(), sort: Sort = .recent, limit: Int, client: ASCClient
+  ) async throws -> [Review] {
+    var reviews: [Review] = []
+    var link: String?
+    repeat {
+      let next = try await withTransientRetry {
+        try await page(appID: appID, filter: filter, sort: sort, limit: min(limit, 50), after: link, client: client)
+      }
+      reviews += next.reviews
+      guard next.next != link else { break }
+      link = next.next
+    } while link != nil && reviews.count < limit
+    return Array(reviews.prefix(limit))
   }
 
   /// The number of reviews with each rating (1 to 5) among those `filter` matches, its rating left

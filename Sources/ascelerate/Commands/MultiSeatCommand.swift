@@ -118,6 +118,9 @@ extension SubCommand {
       }
       let newMarkets: [String]? = try markets.map { list in
         if list.lowercased() == "none" { return [] }
+        guard !list.trimmingCharacters(in: .whitespaces).isEmpty else {
+          throw ValidationError("--markets is empty; give markets, or 'none'.")
+        }
         return try list.split(separator: ",").map { item in
           let name = item.trimmingCharacters(in: .whitespaces).lowercased()
           guard let market = multiSeatMarkets.first(where: { $0.cli == name }) else {
@@ -153,9 +156,6 @@ extension SubCommand {
       }
       print("\(sub.name) (\(sub.productID)):")
       for change in changes { print("  \(change)") }
-      if newEnabled == true, sub.familySharable == true {
-        print(yellow("Note:") + " with Family Sharing on, it then applies only when a single seat is bought.")
-      }
       guard confirm("Save? [y/N] ") else {
         cancelled()
         return
@@ -173,6 +173,9 @@ extension SubCommand.Pricing {
   /// "2:8.99,10:7.99" → [(2, "8.99"), (10, "7.99")]; "none" → [].
   static func parseTiers(_ value: String) throws -> [(minQuantity: Int, price: String)] {
     if value.lowercased() == "none" { return [] }
+    guard !value.trimmingCharacters(in: .whitespaces).isEmpty else {
+      throw ValidationError("--tiers is empty; give SEATS:PRICE pairs, or 'none' for a price without tiers.")
+    }
     return try value.split(separator: ",").map { item in
       let parts = item.split(separator: ":").map { $0.trimmingCharacters(in: .whitespaces) }
       guard parts.count == 2, let quantity = Int(parts[0]), Double(parts[1]) != nil else {
@@ -293,7 +296,7 @@ extension SubCommand.Pricing {
     @Flag(name: .customLong("equalize-all-territories"), help: "Set Apple's equivalent price and tiers in every other territory too.")
     var equalizeAllTerritories = false
 
-    @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).")
+    @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).", transform: dayOption)
     var startDate: String?
 
     @Flag(name: .customLong("preserve-current"), inversion: .prefixedNo,
@@ -498,7 +501,7 @@ extension SubCommand.Pricing {
     @Option(name: .long, help: "Territory codes (comma-separated), or all.")
     var territories: String
 
-    @Option(name: .long, help: "Only the planned prices starting on this day (YYYY-MM-DD).")
+    @Option(name: .long, help: "Only the planned prices starting on this day (YYYY-MM-DD).", transform: dayOption)
     var startDate: String?
 
     @Flag(name: .shortAndLong, help: "Skip confirmation prompts.")

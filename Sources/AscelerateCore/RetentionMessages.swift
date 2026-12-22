@@ -77,11 +77,21 @@ public enum RetentionMessages {
       }
       for version in own { versions[version.id] = Version(id: version.id, state: version.attributes?.state ?? "") }
     }
+    // The subscriptions' IDs stop at 50 too: a message with that many reads its own list.
+    var subscriptions: [String: [String]] = [:]
+    for message in pages.flatMap(\.data) {
+      let ids = (message.relationships?.subscriptions?.data ?? []).map(\.id)
+      subscriptions[message.id] = ids.count < 50 ? ids : try await withTransientRetry {
+        try await ASCPaging.allPages(next: { $0.links.next }) {
+          try await client.retentionMessagesSubscriptionsGetToManyRelated(path: .init(id: message.id), query: .init(limit: 200)).ok.body.json
+        }
+      }.flatMap(\.data).map(\.id)
+    }
     return pages.flatMap(\.data).map { message in
       Message(
         id: message.id, name: message.attributes?.referenceName ?? "",
         versions: (message.relationships?.versions?.data ?? []).compactMap { versions[$0.id] },
-        subscriptionIDs: (message.relationships?.subscriptions?.data ?? []).map(\.id))
+        subscriptionIDs: subscriptions[message.id] ?? [])
     }
     .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
@@ -91,9 +101,11 @@ public enum RetentionMessages {
     try find(nameOrID, in: try await list(appID: appID, client: client))
   }
 
-  /// A message by ID or name (case-insensitive) among `messages`.
+  /// A message by ID or name (case-insensitive) among `messages`; `Reference.Ambiguous` when
+  /// several have the name.
   public static func find(_ nameOrID: String, in messages: [Message]) throws -> Message {
-    guard let message = messages.first(where: { $0.id == nameOrID || $0.name.caseInsensitiveCompare(nameOrID) == .orderedSame })
+    guard let message = try Reference.find(
+      nameOrID, in: messages, kind: "retention message", id: \.id, name: \.name, label: { "\($0.name) (\($0.id))" })
     else { throw RetentionError.noMessage(nameOrID, known: messages.map(\.name)) }
     return message
   }

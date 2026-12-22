@@ -4,6 +4,14 @@ import Testing
 
 /// Testers from a CSV file, as `testflight testers import` reads it.
 @Suite struct BetaTestersTests {
+  @Test func skippedRowsAreNamedButNotTheHeader() {
+    let read = BetaTesters.readCSV("Email,First\n# note\n\na@example.com,Ada\nGrace,g@example.com\nA@example.com\n")
+    #expect(read.testers.map(\.email) == ["a@example.com"])
+    #expect(read.skipped == ["Grace, g@example.com", "A@example.com"])
+    // A first row with the email in the wrong column is no header.
+    #expect(BetaTesters.readCSV("Ada,a@example.com\n").skipped == ["Ada, a@example.com"])
+  }
+
   @Test func readsEmailsWithOptionalNames() {
     let testers = BetaTesters.parseCSV("a@example.com\nb@example.com,Ada\nc@example.com, Ada , Lovelace \n")
     #expect(testers == [

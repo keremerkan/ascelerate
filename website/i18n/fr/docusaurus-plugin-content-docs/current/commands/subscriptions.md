@@ -193,7 +193,7 @@ ascelerate sub availability <bundle-id> <product-id> --add all --available-in-ne
 
 `--add` et `--remove` sur un produit sans liste propre partent des pays ou régions de l'app, que le produit conserve donc.
 
-`--remove all` (ou `--remove-from-sale`) retire le produit de la vente, comme **Remove from Sale** dans App Store Connect, et désactive aussi les nouveaux pays ou régions, sauf si vous indiquez `--available-in-new-territories true`. Un produit approuvé passe alors à l'état « Developer Removed from Sale », et `apps review submit` le laisse de côté, même si des modifications attendent une vérification. `--add all` le remet en vente dans les pays ou régions de l'app. Retirer les derniers pays ou régions par leurs codes est refusé. Avec `--plan monthly`, indiquez les pays ou régions à ajouter ; `--add all` ne concerne que le plan payé d'avance.
+`--remove all` (ou `--remove-from-sale`) retire le produit de la vente, comme **Remove from Sale** dans App Store Connect, et désactive aussi les nouveaux pays ou régions, sauf si vous indiquez `--available-in-new-territories true`. Un produit approuvé passe alors à l'état « Developer Removed from Sale », et `apps review submit` le laisse de côté, même si des modifications attendent une vérification. `--add all` le remet en vente dans les pays ou régions de l'app. Retirer les derniers pays ou régions par leurs codes est refusé. Avec `--plan monthly`, indiquez les pays ou régions à ajouter ; `--add all` ne concerne que le plan payé d'avance. Avec `--plan`, `--remove all` ne retire de la vente que ce plan ; l'autre reste en vente.
 
 Les abonnements annuels peuvent aussi être proposés en **mensuel avec engagement de 12 mois** (facturé chaque mois ; non proposé aux États-Unis ni à Singapour). Ce plan de facturation a sa propre liste de territoires : ajoutez `--plan monthly` pour l'afficher ou la modifier. Sans `--plan`, la commande gère le plan habituel payé d'avance.
 
@@ -373,4 +373,4 @@ Options que les exemples ci-dessus ne montrent pas :
 - `sub availability` `--verbose` : afficher les pays et régions par leur nom
 - `sub offer-code create` `--auto-renew`, `--no-auto-renew` : si l'abonnement se renouvelle après l'offre (par défaut, ce que choisit Apple)
 - `sub offer-code gen-codes` `--environment` : PRODUCTION (par défaut) ou SANDBOX
-- `sub retention-message submit` `--platform` : la plateforme de la soumission (ios par défaut)
+- `sub retention-message submit` `--platform` : la plateforme de la soumission (par défaut, la seule de l'app ou celle dont une version est en préparation)

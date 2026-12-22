@@ -23,9 +23,6 @@ extension Ads {
     return context(adAccountID: id)
   }
 
-  /// Runs `body` with a client signed in with the config's credentials. Writes stop at the
-  /// dry-run gate (`--dry-run`, `ASCELERATE_DRY_RUN=1`), which prints them; rate limit waits are
-  /// announced on stderr.
   /// The ad account's time zone, which Apple Ads reports days in; this Mac's if it can't be read.
   static func accountTimeZone(_ ads: AdsConfig) async throws -> TimeZone {
     guard let id = ads.adAccountId else { return .current }
@@ -33,6 +30,9 @@ extension Ads {
     return identifier.flatMap(TimeZone.init(identifier:)) ?? .current
   }
 
+  /// Runs `body` with a client signed in with the config's credentials. Writes stop at the
+  /// dry-run gate (`--dry-run`, `ASCELERATE_DRY_RUN=1`), which prints them; rate limit waits are
+  /// announced on stderr.
   static func withClient<T>(_ ads: AdsConfig, _ body: (Client) async throws -> T) async throws -> T {
     let pem = try String(contentsOfFile: expandPath(ads.privateKeyPath), encoding: .utf8)
     let credentials = Credentials(
@@ -52,7 +52,7 @@ extension Ads {
         try? FileHandle.standardError.write(contentsOf: Data("Apple Ads rate limit reached; waiting \(wait) s.\n".utf8))
       },
       // The same allowance as App Store Connect's (seconds in total for the run; 0 waits none).
-      maxRateLimitWait: ProcessInfo.processInfo.environment["ASCELERATE_MAX_RATE_LIMIT_WAIT"].flatMap(Int.init)
+      maxRateLimitWait: ClientFactory.maxRateLimitWait.map { Int($0) }
     )
     do {
       return try await withClient(credentials, options: options, body)

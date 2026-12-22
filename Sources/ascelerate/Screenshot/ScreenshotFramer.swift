@@ -11,13 +11,57 @@ struct ScreenshotFramer: Sendable {
     let bezels = loadBezels()
     guard !bezels.isEmpty else { throw ScreenshotError.framingFailed("No device bezel could be loaded; nothing was framed.") }
 
-    var failures = 0
-    for language in config.languages {
-      failures += frameLanguage(language, bezels: bezels)
+    var outcome = Outcome(devicesWithoutBezel: devicesWithoutBezel(bezels))
+    for language in config.languages { outcome += frameLanguage(language, bezels: bezels) }
+
+    guard outcome.framed + outcome.failed > 0 else {
+      throw ScreenshotError.framingFailed(
+        "No screenshots of the framed devices found in \(config.outputDirectory). Capture them first with 'ascelerate screenshot'.")
+    }
+    printFramingSummary(outcome)
+    if let problem = outcome.problem { throw ScreenshotError.framingFailed(problem) }
+  }
+
+  /// What framing did, for a language or a whole run.
+  struct Outcome: Equatable {
+    var framed = 0
+    var failed = 0
+    /// The devices with framing on whose bezels didn't load: none of their screenshots is framed.
+    var devicesWithoutBezel: [String] = []
+
+    static func += (total: inout Outcome, part: Outcome) {
+      total.framed += part.framed
+      total.failed += part.failed
+      total.devicesWithoutBezel += part.devicesWithoutBezel
     }
 
-    printFramingSummary()
-    if failures > 0 { throw ScreenshotError.framingFailed("\(failures) screenshot(s) couldn't be framed.") }
+    /// What went wrong, in words; nil when everything was framed.
+    var problem: String? {
+      var parts: [String] = []
+      if failed > 0 { parts.append("\(failed) screenshot(s) couldn't be framed.") }
+      if !devicesWithoutBezel.isEmpty { parts.append("Not framed, no bezel loaded: \(devicesWithoutBezel.joined(separator: ", ")).") }
+      return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+  }
+
+  typealias DeviceBezels = [(device: ScreenshotConfig.Device, images: [Bezel])]
+
+  /// The devices with framing on that aren't in `bezels`.
+  func devicesWithoutBezel(_ bezels: DeviceBezels) -> [String] {
+    config.devices.filter { device in device.frameDevice == true && !bezels.contains { $0.device.simulator == device.simulator } }
+      .map(\.simulator)
+  }
+
+  /// The configured device a screenshot file (`<device>-<name>.png`) is of: the longest name that
+  /// fits, as one device's name can start with another's ("iPad" and "iPad-13").
+  func device(ofFile name: String) -> String? {
+    config.devices.map(\.simulator).filter { name.hasPrefix($0 + "-") }.max { $0.count < $1.count }
+  }
+
+  /// The PNG files in a folder.
+  private func pngs(in folder: URL) -> [URL] {
+    ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+      .filter { $0.pathExtension.lowercased() == "png" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
   }
 
   struct Bezel {
@@ -27,36 +71,23 @@ struct ScreenshotFramer: Sendable {
   }
 
   /// Frame screenshots for a single language. Used by the runner after each language completes.
-  /// Returns how many couldn't be framed.
-  @discardableResult
-  func frameLanguage(_ language: String, bezels: [(device: ScreenshotConfig.Device, images: [Bezel])]) -> Int {
+  /// Returns how many were framed and how many couldn't be.
+  func frameLanguage(_ language: String, bezels: DeviceBezels) -> Outcome {
     let outputDir = URL(fileURLWithPath: config.outputDirectory)
     let framedDir = resolvedFramedDir()
     let langDir = outputDir.appendingPathComponent(language)
     let framedLangDir = framedDir.appendingPathComponent(language)
 
-    guard FileManager.default.fileExists(atPath: langDir.path) else { return 0 }
-    var failures = 0
+    guard FileManager.default.fileExists(atPath: langDir.path) else { return Outcome() }
+    var outcome = Outcome()
     try? FileManager.default.createDirectory(at: framedLangDir, withIntermediateDirectories: true)
 
     for (device, deviceBezels) in bezels {
-      let prefix = device.simulator + "-"
-      guard let files = try? FileManager.default.contentsOfDirectory(
-        at: langDir, includingPropertiesForKeys: nil
-      ) else { continue }
-
-      let screenshots = files.filter {
-        $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension.lowercased() == "png"
-      }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-
+      func isOwn(_ file: URL) -> Bool { self.device(ofFile: file.lastPathComponent) == device.simulator }
+      let screenshots = pngs(in: langDir).filter(isOwn)
       guard !screenshots.isEmpty else { continue }
-      // This device's earlier framed files go first, so the folder (and "Framed N") hold
-      // only this run's.
-      if let old = try? FileManager.default.contentsOfDirectory(at: framedLangDir, includingPropertiesForKeys: nil) {
-        for file in old where file.lastPathComponent.hasPrefix(prefix) && file.pathExtension.lowercased() == "png" {
-          try? FileManager.default.removeItem(at: file)
-        }
-      }
+      // This device's earlier framed files go first, so only this run's are left of it.
+      for file in pngs(in: framedLangDir) where isOwn(file) { try? FileManager.default.removeItem(at: file) }
 
       var deviceFramed = 0
       for file in screenshots {
@@ -74,24 +105,25 @@ struct ScreenshotFramer: Sendable {
             deviceFramed += 1
           } catch {
             EventOutput.log("  [\(device.simulator)] " + red("\(error)"))
-            failures += 1
+            outcome.failed += 1
           }
         }
       }
 
+      outcome.framed += deviceFramed
       if deviceFramed > 0 {
         EventOutput.log("  [\(device.simulator)] Framed \(deviceFramed) screenshot(s) → \(language)/")
       }
     }
-    return failures
+    return outcome
   }
 
   /// Load bezels for all devices with framing enabled. Prints errors for missing/invalid bezels.
-  func loadBezels() -> [(device: ScreenshotConfig.Device, images: [Bezel])] {
+  func loadBezels() -> DeviceBezels {
     let devices = config.devices.filter { $0.frameDevice == true }
     guard !devices.isEmpty else { return [] }
 
-    var loaded: [(device: ScreenshotConfig.Device, images: [Bezel])] = []
+    var loaded: DeviceBezels = []
     for device in devices {
       guard !device.deviceBezels.isEmpty else {
         EventOutput.log("  [\(device.simulator)] " + red("No deviceBezel path configured, skipping"))
@@ -129,21 +161,26 @@ struct ScreenshotFramer: Sendable {
     return loaded
   }
 
-  func printFramingSummary() {
+  func printFramingSummary(_ outcome: Outcome) {
     let framedPath = config.framedOutputDirectory ?? config.outputDirectory + "/framed"
-    let framedDir = resolvedFramedDir()
-
-    // Count framed files across all languages
-    var total = 0
-    for language in config.languages {
-      let langDir = framedDir.appendingPathComponent(language)
-      if let files = try? FileManager.default.contentsOfDirectory(at: langDir, includingPropertiesForKeys: nil) {
-        total += files.filter { $0.pathExtension.lowercased() == "png" }.count
-      }
+    if outcome.framed > 0 {
+      EventOutput.log("\n" + green("Framed") + " \(outcome.framed) screenshot(s) → \(framedPath)")
     }
+    let old = leftovers()
+    if !old.isEmpty {
+      EventOutput.log(yellow("Note:") + " \(framedPath) also holds \(old.count) file(s) of devices this config doesn't frame, left as they are: "
+        + old.prefix(5).joined(separator: ", ") + (old.count > 5 ? ", …" : ""))
+    }
+  }
 
-    if total > 0 {
-      EventOutput.log("\n" + green("Framed") + " \(total) screenshot(s) → \(framedPath)")
+  /// The images in the languages' framed folders that belong to no device framed now (one removed
+  /// or renamed in the config, or with framing off), as `language/file`.
+  func leftovers() -> [String] {
+    let framed = Set(config.devices.filter { $0.frameDevice == true }.map(\.simulator))
+    return config.languages.flatMap { language in
+      pngs(in: resolvedFramedDir().appendingPathComponent(language))
+        .filter { file in device(ofFile: file.lastPathComponent).map { !framed.contains($0) } ?? true }
+        .map { "\(language)/\($0.lastPathComponent)" }
     }
   }
 

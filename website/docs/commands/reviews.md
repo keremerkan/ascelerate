@@ -21,7 +21,7 @@ The table shows the review ID, star rating, date, territory, whether it has a re
 - `--territory` — filter by review territory code (e.g. `USA`).
 - `--sort` — `recent` (default), `oldest`, `critical` (lowest rating first), or `best` (highest first).
 - `--unanswered` — only reviews without a published response.
-- `--limit` — maximum number to show (default 50, max 200).
+- `--limit` — maximum number to show (default 50).
 - `--json` — machine-readable output including the **full review bodies and developer responses**, so no per-review `info` calls are needed ([conventions](../guides/automation.md#json-output)).
 
 ## Details

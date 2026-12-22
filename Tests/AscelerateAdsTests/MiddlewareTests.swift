@@ -65,6 +65,20 @@ import Testing
     #expect(script.sent == 1)
   }
 
+  @Test func waitsSideBySideSpendTheAllowanceOnce() async {
+    let budget = Ads.RateLimitBudget()
+    let now = Date(timeIntervalSince1970: 0)
+    #expect(await budget.take(30, cap: 60, now: now) == .extended)
+    #expect(await budget.take(30, cap: 60, now: now) == .covered)
+    #expect(await budget.take(30, cap: 60, now: now) == .covered)
+    // Only what goes past the wait under way counts, and the cap still holds.
+    #expect(await budget.take(50, cap: 60, now: now) == .extended)
+    #expect(await budget.take(70, cap: 60, now: now) == .refused)
+    #expect(await budget.take(20, cap: 60, now: now.addingTimeInterval(100)) == .refused)
+    #expect(await budget.take(10, cap: 60, now: now.addingTimeInterval(100)) == .extended)
+    #expect(await budget.take(500, cap: nil, now: now.addingTimeInterval(100)) == .extended)
+  }
+
   @Test func signInFailuresNameTheServerNotTheCredentials() {
     var error = AdsError(status: nil, code: nil, message: nil, details: [])
     error.signInStatus = 503

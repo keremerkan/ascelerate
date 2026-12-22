@@ -79,9 +79,7 @@ extension AppsCommand {
 
     /// A day after today (yyyy-MM-dd): price changes can't start in the past.
     static func laterDay(_ value: String, option: String) throws -> String {
-      guard value.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil else {
-        throw ValidationError("\(option) must be a date in YYYY-MM-DD format.")
-      }
+      let value = try day(value, option: option)
       guard value > AppPricing.today else {
         throw ValidationError("\(option) must be after today (\(AppPricing.today)).")
       }

@@ -240,6 +240,8 @@ screenshots/framed/
     └── ...
 ```
 
+Çerçevelenemeyen bir ekran görüntüsü ya da kullanılabilir çerçevesi olmayan bir cihaz varsa komut, kalanları tamamladıktan sonra 1 koduyla çıkar. Artık yapılandırmada olmayan cihazların çerçevelenmiş görüntüleri silinmez, adları belirtilir.
+
 Yalnızca `frameDevice: true` olan cihazlar çerçevelenir. Çerçeveleme, `screenshot run` sırasında her dilden sonra otomatik olarak çalışır veya `screenshot frame` ile bağımsız olarak çalıştırılabilir.
 
 ## Seçenekler
@@ -259,8 +261,9 @@ Yalnızca `frameDevice: true` olan cihazlar çerçevelenir. Çerçeveleme, `scre
 | `cleanBuild` | Derlemeden önce `clean` çalıştır |
 | `headless` | Simülatör pencerelerini açma (Xcode 27'de DeviceHub, öncesinde Simulator.app) |
 | `helperPath` | Versiyon kontrolü için ScreenshotHelper.swift yolu |
-| `launchArguments` | Uygulamaya aktarılan ek başlatma argümanları |
-| `configuration` | Derleme yapılandırması (örn. Debug, Release) |
+| `launchArguments` | Uygulamaya aktarılan ek başlatma argümanları (boşluk içeren bir öğe birden çok argümana bölünür; tırnak işareti bunu önlemez) |
+| `configuration` | Derleme yapılandırması (varsayılan: Release) |
+| `derivedDataPath` | Xcode'un derleme ürünleri projenin `~/Library/Developer/Xcode/DerivedData` içindeki klasöründe değilse bulundukları yer |
 | `testplan` | Xcode test planı adı |
 | `numberOfRetries` | Başarısız diller için tekrar deneme sayısı. Her deneme simülatörü sıfırlar, yeniden yerelleştirir, yeniden başlatır ve testleri tekrar çalıştırır. Yalnızca başarısız cihazları tekrar dener. Tekrar denenen sonuçlar özet tablosunda işaretlenir. |
 | `stopAfterFirstError` | İlk hatadan sonra dur: Çalışan dil tüm cihazlarda tamamlanır, sonraki diller denenmez (başarısız bir simülatör hazırlığı da sayılır); hiç denenmeyen diller çalıştırılmadı olarak görünür |
@@ -271,13 +274,13 @@ Yalnızca `frameDevice: true` olan cihazlar çerçevelenir. Çerçeveleme, `scre
 | `deviceBezel` | Cihaz çerçeve PNG dosyasının yolu ya da yollardan oluşan bir liste; her ekran görüntüsü boyutuna uyan çerçeveyi kullanır (cihaz başına) |
 | `runtime` | Aynı adlı bir cihaz birden çok çalışma zamanında varsa simülatörü sabitler: `26.5` gibi bir sürüm (cihaz başına). Verilmezse en yeni çalışma zamanının cihazı kullanılır ve `doctor` uyarır |
 | `udid` | Bir simülatörü UDID'si ile sabitler (cihaz başına) |
+| `framedOutputDirectory` | Çerçevelenmiş ekran görüntüleri için çıktı dizini (varsayılan: `{outputDirectory}/framed`) |
 
 Bilinmeyen anahtarlar hem çalıştırmada hem `doctor` tarafından reddedilir ve en yakın bilinen anahtar önerilir (`numberOfRetrys`: `numberOfRetries` mı demek istediniz?). İki kez listelenen bir cihaz veya `outputDirectory` ile aynı olan bir `framedOutputDirectory` da reddedilir. Yollar `~` ile başlayabilir.
-| `framedOutputDirectory` | Çerçevelenmiş ekran görüntüleri için çıktı dizini (varsayılan: `{outputDirectory}/framed`) |
 
 ## Diğer seçenekler
 
 Yukarıdaki örneklerde görünmeyen seçenekler:
 
 - `screenshot run` `--languages`: yapılandırılan dillerden yalnızca bunlar (virgülle ayrılmış veya seçenek yinelenerek)
-- `screenshot create-helper` `--output`: helper dosyasının yazılacağı yer
+- `screenshot create-helper` `--output`: helper dosyasının yazılacağı yer (varsayılan: yapılandırmadaki `helperPath`, yoksa `ascelerate/ScreenshotHelper.swift`)

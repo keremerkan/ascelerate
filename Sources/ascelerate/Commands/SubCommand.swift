@@ -403,7 +403,8 @@ struct SubCommand: AsyncParsableCommand {
     let toApply = targets.filter { $0.direction != .unchanged }
     guard !toApply.isEmpty else {
       print()
-      print("All \(targets.count) territories are already at the listed prices. Nothing to do.")
+      for line in extraLines { print(line) }
+      print((targets.isEmpty ? "" : "All \(targets.count) territories are already at the listed prices. ") + "Nothing to do.")
       return
     }
 
@@ -1120,16 +1121,14 @@ struct SubCommand: AsyncParsableCommand {
         throw ValidationError("No updates specified. Use --name, --period, --group-level, --review-note, or --family-sharable.")
       }
 
-      var changes: [String] = []
-      if let v = name { changes.append("Name: \(v)") }
-      if let v = periodVal { changes.append("Period: \(formatState(v.rawValue))") }
-      if let v = groupLevel { changes.append("Group Level: \(v)") }
-      if let v = reviewNote { changes.append("Review Note: \(v)") }
-      if let v = familyVal { changes.append("Family Shareable: \(v ? "Yes" : "No")") }
-      print("Updates for '\(sub.name)':")
-      for c in changes { print("  \(c)") }
       if familyVal == true && sub.familySharable != true { print(yellow("⚠ Family Sharing can't be turned off again.")) }
-      print()
+      printChanges("Updates for '\(sub.name)':", [
+        changeLine("Name", sub.name, name),
+        changeLine("Period", sub.period.map { formatState($0) }, periodVal.map { formatState($0.rawValue) }),
+        changeLine("Group Level", sub.level.map(String.init), groupLevel.map(String.init)),
+        changeLine("Review Note", sub.reviewNote, reviewNote),
+        changeLine("Family Shareable", sub.familySharable == true ? "Yes" : "No", familyVal.map { $0 ? "Yes" : "No" }),
+      ])
 
       guard confirm("Apply updates? [y/N] ") else {
         cancelled()
@@ -1475,6 +1474,7 @@ struct SubCommand: AsyncParsableCommand {
         let group = try await SubCommand.pickGroup(appID: app.id, group: groupOption.group, client: client)
 
         let localeUpdates = try readLocalizationFile(file, as: GroupLocaleFields.self)
+        if let tooLong = FieldsOverLimit(localeUpdates.mapValues(\.overLimit)) { throw tooLong }
 
         print("Importing \(localeUpdates.count) locale(s) for group '\(group.name)':")
         for (locale, fields) in localeUpdates.sorted(by: { $0.key < $1.key }) {
@@ -1494,23 +1494,23 @@ struct SubCommand: AsyncParsableCommand {
           uniquingKeysWith: { first, _ in first }
         )
 
-        for (locale, fields) in localeUpdates.sorted(by: { $0.key < $1.key }) {
+        try await sendLanguages(localeUpdates) { locale, fields in
           guard let localization = locByLocale[locale] else {
             guard let name = fields.name else {
               print("  [\(localeName(locale))] Skipped — locale not found in current localizations for the app and \"name\" is required to create it.")
-              continue
+              return
             }
 
             guard confirm("  [\(localeName(locale))] Locale not found in current localizations for the app. Create it? [y/N] ") else {
               print("  [\(localeName(locale))] Skipped.")
-              continue
+              return
             }
 
             let created = try await Subscriptions.createGroupLocalization(
               groupID: group.id, locale: locale, name: name, customAppName: fields.customAppName, client: client)
             print("  [\(localeName(locale))] \(green("Created."))")
             if verbose { printGroupLocalization(created) }
-            continue
+            return
           }
 
           let updated = try await Subscriptions.updateGroupLocalization(
@@ -1518,9 +1518,6 @@ struct SubCommand: AsyncParsableCommand {
           print("  [\(localeName(locale))] Updated.")
           if verbose { printGroupLocalization(updated) }
         }
-
-        print()
-        print("Done.")
       }
 
       private func printGroupLocalization(_ localization: Subscriptions.GroupLocalization) {
@@ -1693,7 +1690,7 @@ struct SubCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Territory code (default: USA).")
       var territory: String = "USA"
 
-      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).")
+      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).", transform: dayOption)
       var startDate: String?
 
       @Flag(name: .customLong("preserve-current"), inversion: .prefixedNo,
@@ -1941,7 +1938,7 @@ struct SubCommand: AsyncParsableCommand {
               completion: .file(extensions: ["json"]))
       var file: String?
 
-      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).")
+      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).", transform: dayOption)
       var startDate: String?
 
       @Flag(name: .customLong("preserve-current"), inversion: .prefixedNo,
@@ -2031,10 +2028,10 @@ struct SubCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Comma-separated territory codes to make available (e.g. CHN,RUS), or 'all' for the app's territories.")
     var add: String?
 
-    @Option(name: .long, help: "Comma-separated territory codes to make unavailable, or 'all' to take the product off sale.")
+    @Option(name: .long, help: "Comma-separated territory codes to make unavailable, or 'all' to take the plan (--plan) off sale.")
     var remove: String?
 
-    @Flag(name: .customLong("remove-from-sale"), help: "Take the product off sale (the same as --remove all).")
+    @Flag(name: .customLong("remove-from-sale"), help: "Take the plan (--plan) off sale (the same as --remove all).")
     var removeFromSale = false
 
     @Option(name: .customLong("available-in-new-territories"), help: "Auto-enable new territories Apple adds (true/false). Defaults to keeping the current setting.")
@@ -2082,6 +2079,15 @@ struct SubCommand: AsyncParsableCommand {
         inherited: isMonthly ? nil : {
           try await AppAvailability.availability(appID: app.id, client: client)?.territories.filter(\.available).map(\.territoryID)
         },
+        offSaleNote: isMonthly ? nil : {
+          guard let monthly = try await Subscriptions.availability(
+            subscriptionID: sub.id, plan: ASCEnum.SubscriptionPlanType.monthly.rawValue, client: client),
+            !monthly.territories.isEmpty
+          else { return nil }
+          let count = monthly.territories.count
+          return "its monthly plan is still sold in \(count) territor\(count == 1 ? "y" : "ies"); take that off sale with --plan monthly --remove all."
+        },
+        client: client,
         post: { availableInNew, territories in
           try await Subscriptions.setAvailability(
             subscriptionID: sub.id, plan: planType.rawValue, existingID: planID,
@@ -2175,10 +2181,10 @@ struct SubCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Customer price in the first territory (required for PAY_AS_YOU_GO / PAY_UP_FRONT, not allowed for FREE_TRIAL).")
       var price: String?
 
-      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).")
+      @Option(name: .long, help: "Start date in YYYY-MM-DD format (default: immediate).", transform: dayOption)
       var startDate: String?
 
-      @Option(name: .long, help: "End date in YYYY-MM-DD format (default: open-ended).")
+      @Option(name: .long, help: "End date in YYYY-MM-DD format (default: open-ended).", transform: dayOption)
       var endDate: String?
 
       @Flag(name: .shortAndLong, help: "Skip confirmation prompts.")
@@ -2260,7 +2266,7 @@ struct SubCommand: AsyncParsableCommand {
       @Argument(help: "The introductory offer ID (from `intro-offer list`).")
       var offerID: String
 
-      @Option(name: .long, help: "New end date in YYYY-MM-DD format. Use empty string to clear.")
+      @Option(name: .long, help: "New end date in YYYY-MM-DD format. Use empty string to clear.", transform: { $0.isEmpty ? $0 : try dayOption($0) })
       var endDate: String
 
       @Flag(name: .shortAndLong, help: "Skip confirmation prompts.")
@@ -2583,7 +2589,7 @@ struct SubCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Number of codes to generate.")
       var count: Int
 
-      @Option(name: .long, help: "Expiration date in YYYY-MM-DD format.")
+      @Option(name: .long, help: "Expiration date in YYYY-MM-DD format.", transform: dayOption)
       var expires: String
 
       @Option(name: .long, help: "Environment. Valid values: PRODUCTION, SANDBOX. Defaults to PRODUCTION.")
@@ -2626,7 +2632,7 @@ struct SubCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Total number of times this code can be redeemed.")
       var count: Int
 
-      @Option(name: .long, help: "Optional expiration date in YYYY-MM-DD format.")
+      @Option(name: .long, help: "Optional expiration date in YYYY-MM-DD format.", transform: dayOption)
       var expires: String?
 
       @Flag(name: .shortAndLong, help: "Skip confirmation prompts.")

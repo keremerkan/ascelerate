@@ -193,7 +193,7 @@ ascelerate sub availability <bundle-id> <product-id> --add all --available-in-ne
 
 Kendi listesi olmayan bir üründe `--add` ve `--remove`, uygulamanın ülke veya bölgelerinden başlar; böylece ürün onları korur.
 
-`--remove all` (ya da `--remove-from-sale`), App Store Connect'teki **Remove from Sale** gibi ürünü satıştan kaldırır; `--available-in-new-territories true` belirtmediğiniz sürece yeni ülke veya bölgeleri de kapatır. Onaylanmış bir ürünün durumu bundan sonra "Developer Removed from Sale" olur ve `apps review submit`, inceleme bekleyen değişiklikleri olsa bile ürünü gönderime katmaz. `--add all`, ürünü uygulamanın ülke veya bölgelerinde yeniden satışa sunar. Kalan son ülke veya bölgeleri kodlarıyla kaldırmak reddedilir. `--plan monthly` ile eklenecek ülke veya bölgeleri tek tek belirtin; `--add all` yalnızca peşin ödemeli plan içindir.
+`--remove all` (ya da `--remove-from-sale`), App Store Connect'teki **Remove from Sale** gibi ürünü satıştan kaldırır; `--available-in-new-territories true` belirtmediğiniz sürece yeni ülke veya bölgeleri de kapatır. Onaylanmış bir ürünün durumu bundan sonra "Developer Removed from Sale" olur ve `apps review submit`, inceleme bekleyen değişiklikleri olsa bile ürünü gönderime katmaz. `--add all`, ürünü uygulamanın ülke veya bölgelerinde yeniden satışa sunar. Kalan son ülke veya bölgeleri kodlarıyla kaldırmak reddedilir. `--plan monthly` ile eklenecek ülke veya bölgeleri tek tek belirtin; `--add all` yalnızca peşin ödemeli plan içindir. `--plan` ile `--remove all` yalnızca o planı satıştan kaldırır; diğer planın satışı sürer.
 
 Yıllık abonelikler **12 ay taahhütlü aylık ödeme** olarak da sunulabilir (her ay faturalandırılır; ABD ve Singapur'da sunulmaz). Bu ödeme planının kendi bölge listesi vardır: Görüntülemek ya da düzenlemek için `--plan monthly` ekleyin. `--plan` olmadan komut normal peşin ödemeli planı yönetir.
 
@@ -373,4 +373,4 @@ Yukarıdaki örneklerde görünmeyen seçenekler:
 - `sub availability` `--verbose`: ülke ve bölgeleri adlarıyla gösterme
 - `sub offer-code create` `--auto-renew`, `--no-auto-renew`: teklif bittikten sonra aboneliğin yenilenip yenilenmeyeceği (verilmezse Apple'ın varsayılanı)
 - `sub offer-code gen-codes` `--environment`: PRODUCTION (varsayılan) veya SANDBOX
-- `sub retention-message submit` `--platform`: gönderimin platformu (varsayılan ios)
+- `sub retention-message submit` `--platform`: gönderimin platformu (verilmezse uygulamanın tek platformu ya da hazırlanan sürümün platformu)

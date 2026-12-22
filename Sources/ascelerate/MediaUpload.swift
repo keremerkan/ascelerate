@@ -594,7 +594,7 @@ extension AppsCommand {
                 completion: .file(extensions: ["zip", "tar", "tgz", "tar.gz"]))
       var folder: String?
 
-      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the latest version.")
+      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
       var version: String?
 
       @OptionGroup var platformOption: PlatformOption
@@ -1085,7 +1085,7 @@ extension AppsCommand {
       @Option(name: .long, help: "Comma-separated locales to download (e.g. en-US,tr). Defaults to all.")
       var locale: String?
 
-      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the latest version.")
+      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
       var version: String?
 
       @OptionGroup var platformOption: PlatformOption
@@ -1118,6 +1118,9 @@ extension AppsCommand {
 
         let wanted = self.locale.map { Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }) }
         let plan = try await MediaDownload.plan(versionID: appVersion.id, locales: wanted, client: client)
+        if let missing = wanted?.subtracting(plan.map { $0.locale.lowercased() }), !missing.isEmpty {
+          throw ValidationError("Locale not on this version: \(missing.sorted().joined(separator: ", ")).")
+        }
         let planned = plan.flatMap { locale, sets in sets.flatMap { set in set.files.map { "\(locale)/\(set.folder)/\($0.fileName)" } } }
         // With nothing to download, a folder isn't touched or asked about.
         var target: (folder: MediaDownloadFolder, clean: Bool)?
@@ -1190,7 +1193,7 @@ extension AppsCommand {
                 completion: appAliasCompletion)
       var bundleID: String
 
-      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the latest version.")
+      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
       var version: String?
 
       @OptionGroup var platformOption: PlatformOption
@@ -1441,7 +1444,7 @@ extension AppsCommand {
       @Flag(name: .long, help: "Remove the iPhone Duo app previews instead of its screenshots (APP_IPHONE_DUO only).")
       var previews = false
 
-      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the latest version.")
+      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
       var version: String?
 
       @OptionGroup var platformOption: PlatformOption
@@ -1749,7 +1752,7 @@ extension AppsCommand {
       @Argument(help: "Path to the media folder (same structure as upload).")
       var folder: String?
 
-      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the latest version.")
+      @Option(name: .long, help: "Version string (e.g. 2.1.0). Defaults to the version that can be edited (asked when several platforms have one), else the latest.")
       var version: String?
 
       @OptionGroup var platformOption: PlatformOption

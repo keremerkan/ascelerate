@@ -189,6 +189,8 @@ func runReportingErrors(_ process: Process, tool: String, errors kind: ToolError
 
 /// Has a Ctrl-C delete `path` (a temporary folder) before exiting.
 func removeOnInterrupt(_ path: String) {
+  // Installed here too: a command that starts no child process has no handler otherwise.
+  setupSignalHandler()
   processLock.lock()
   defer { processLock.unlock() }
   interruptCleanup.append(path)
@@ -820,6 +822,28 @@ func confirmOutputPath(_ path: String, isDirectory: Bool) throws -> String {
   }
 }
 
+/// Throws unless files can be written to the folder.
+func requireWritableFolder(_ folder: String) throws {
+  var isDirectory: ObjCBool = false
+  guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue,
+    FileManager.default.isWritableFile(atPath: folder)
+  else { throw ValidationError("Can't write to \(folder): the folder doesn't exist or isn't writable.") }
+}
+
+/// A file path settled before the request whose result it takes: asks about replacing a file that's
+/// there (`confirmOutputPath`), and refuses a folder, or a path in one that can't be written to.
+/// Expanded.
+func writableOutputPath(_ path: String) throws -> String {
+  let path = expandPath(try confirmOutputPath(path, isDirectory: false))
+  let folder = (path as NSString).deletingLastPathComponent
+  try requireWritableFolder(folder.isEmpty ? FileManager.default.currentDirectoryPath : folder)
+  var isDirectory: ObjCBool = false
+  if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+    throw ValidationError("\(path) is a folder; give a file name with --output.")
+  }
+  return path
+}
+
 /// Compares dotted numeric versions (e.g. "0.12.0"). Returns true if `a` is strictly older than `b`.
 /// Missing components are treated as 0; non-numeric parts as 0.
 func isVersionOlder(_ a: String, than b: String) -> Bool {
@@ -1047,11 +1071,13 @@ func promptMultiSelection<T>(
 
   let parts = input.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
   var selected: [T] = []
+  var chosen = Set<Int>()
   for part in parts {
     guard let num = Int(part), num >= 1, num <= items.count else {
       throw ValidationError("Invalid selection '\(part)'. Enter numbers between 1 and \(items.count).")
     }
-    selected.append(items[num - 1])
+    // A number typed twice is one choice.
+    if chosen.insert(num).inserted { selected.append(items[num - 1]) }
   }
   return selected
 }
@@ -1204,6 +1230,7 @@ func importProductLocalizations(
   create: (_ locale: String, _ name: String, _ description: String?) async throws -> LocalizationRecord,
   update: (_ id: String, _ name: String?, _ description: String?) async throws -> LocalizationRecord
 ) async throws {
+  if let tooLong = FieldsOverLimit(localeUpdates.mapValues(\.overLimit)) { throw tooLong }
   print("Importing \(localeUpdates.count) locale(s) for '\(productName)':")
   for (locale, fields) in localeUpdates.sorted(by: { $0.key < $1.key }) {
     print(
@@ -1221,13 +1248,13 @@ func importProductLocalizations(
   let byLocale = Dictionary(
     existing.map { ($0.locale, $0) }, uniquingKeysWith: { first, _ in first })
 
-  for (locale, fields) in localeUpdates.sorted(by: { $0.key < $1.key }) {
+  try await sendLanguages(localeUpdates) { locale, fields in
     guard let record = byLocale[locale] else {
       guard let name = fields.name else {
         print(
           "  [\(localeName(locale))] Skipped — locale not found in current localizations for the app and \"name\" is required to create it."
         )
-        continue
+        return
       }
       guard
         confirm(
@@ -1235,22 +1262,56 @@ func importProductLocalizations(
         )
       else {
         print("  [\(localeName(locale))] Skipped.")
-        continue
+        return
       }
       let created = try await create(locale, name, fields.description)
       print("  [\(localeName(locale))] \(green("Created."))")
       if verbose { printLocalizationResponse(created) }
-      continue
+      return
     }
 
     let updated = try await update(record.id, fields.name, fields.description)
     print("  [\(localeName(locale))] Updated.")
     if verbose { printLocalizationResponse(updated) }
   }
-
-  print()
-  print("Done.")
 }
+
+/// Sends a localization file's languages one by one. A language App Store Connect refuses is named
+/// and the others still go (exit 1 at the end); any other failure ends the import, naming the
+/// language it came at.
+func sendLanguages<Fields>(
+  _ updates: [String: Fields], send: (_ locale: String, _ fields: Fields) async throws -> Void
+) async throws {
+  var refused = 0
+  for (locale, fields) in updates.sorted(by: { $0.key < $1.key }) {
+    do {
+      try await send(locale, fields)
+    } catch where ASCDryRunStop.from(error) == nil {
+      guard ASCError.from(error)?.isAboutTheItem == true else {
+        throw ValidationError("[\(localeName(locale))] \(describeError(error))")
+      }
+      print("  [\(localeName(locale))] \(red("Failed:")) \(describeError(error))")
+      refused += 1
+    }
+  }
+  print()
+  print(refused == 0 ? "Done." : "Done. \(refused) of \(updates.count) language(s) failed.")
+  if refused > 0 { throw ExitCode.failure }
+}
+
+/// A calendar day as App Store Connect takes it (YYYY-MM-DD). Anything else would come back as
+/// Apple's error after the prices were read, or be compared as text.
+func day(_ value: String, option: String? = nil) throws -> String {
+  let style = Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash)
+  guard value.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil, let date = try? style.parse(value), date.formatted(style) == value else {
+    throw ValidationError("\(option.map { "\($0) must be" } ?? "It must be") a date in YYYY-MM-DD format.")
+  }
+  return value
+}
+
+/// `day` as an option's `transform`: checked while the command line is parsed (also by
+/// `run-workflow --check`), where ArgumentParser names the option.
+func dayOption(_ value: String) throws -> String { try day(value) }
 
 private func printLocalizationResponse(_ record: LocalizationRecord) {
   print("    Response:")

@@ -77,7 +77,7 @@ struct InstallCompletionsCommand: ParsableCommand {
     }
 
     if localModified {
-      try localContents.write(to: zshrcLocal, atomically: true, encoding: .utf8)
+      try localContents.write(to: zshrcLocal.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
       print("Updated \(zshrcLocal.path)")
     } else {
       print("\(zshrcLocal.path) already configured.")
@@ -119,7 +119,7 @@ struct InstallCompletionsCommand: ParsableCommand {
     let sourceLine = "source ~/.bash_completions/ascelerate.bash"
     if !localContents.contains(sourceLine) {
       localContents += "\n# ascelerate completions\n\(sourceLine)\n"
-      try localContents.write(to: bashrcLocal, atomically: true, encoding: .utf8)
+      try localContents.write(to: bashrcLocal.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
       print("Updated \(bashrcLocal.path)")
     } else {
       print("\(bashrcLocal.path) already configured.")
@@ -251,13 +251,13 @@ struct InstallCompletionsCommand: ParsableCommand {
       let contents = try String(contentsOf: rcFile, encoding: .utf8)
       if !contents.contains(sourceLine) {
         let newContents = sourceLine + "\n" + contents
-        try newContents.write(to: rcFile, atomically: true, encoding: .utf8)
+        try newContents.write(to: rcFile.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
         print("Updated \(rcFile.path)")
       } else {
         print("\(rcFile.path) already configured.")
       }
     } else {
-      try (sourceLine + "\n").write(to: rcFile, atomically: true, encoding: .utf8)
+      try (sourceLine + "\n").write(to: rcFile.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
       print("Created \(rcFile.path)")
     }
   }

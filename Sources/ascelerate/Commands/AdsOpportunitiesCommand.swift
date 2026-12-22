@@ -80,7 +80,7 @@ extension AdsCommand {
       jsonOption.activate()
       let ads = try Ads.config()
       let (start, end) = try await range.resolved(ads, defaultDays: 30, endingYesterday: true)
-      let scope = try await self.scope.resolve(ads)
+      let scope = try await self.scope.resolve(ads, names: true)
       let data = try await Ads.withClient(ads) { client in
         try await Ads.perCampaign(scope) { campaignID in
           let rows = try await Ads.searchTermReportRows(

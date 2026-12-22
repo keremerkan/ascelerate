@@ -240,6 +240,8 @@ screenshots/framed/
     └── ...
 ```
 
+Lässt sich ein Screenshot nicht rahmen oder hat ein Gerät keinen brauchbaren Rahmen, endet der Befehl mit Exit-Code 1, nachdem der Rest fertig ist. Gerahmte Screenshots von Geräten, die nicht mehr in der Konfiguration stehen, bleiben erhalten und werden genannt.
+
 Nur Geräte mit `frameDevice: true` werden gerahmt. Das Rahmen erfolgt automatisch nach jeder Sprache während `screenshot run` oder eigenständig über `screenshot frame`.
 
 ## Optionen
@@ -259,8 +261,9 @@ Nur Geräte mit `frameDevice: true` werden gerahmt. Das Rahmen erfolgt automatis
 | `cleanBuild` | `clean` vor dem Bauen ausführen |
 | `headless` | Simulator-Fenster nicht öffnen (DeviceHub ab Xcode 27, davor Simulator.app) |
 | `helperPath` | Pfad zu ScreenshotHelper.swift für Versionsprüfung |
-| `launchArguments` | Zusätzliche Startargumente für die App |
-| `configuration` | Build-Konfiguration (z.B. Debug, Release) |
+| `launchArguments` | Zusätzliche Startargumente für die App (ein Eintrag mit Leerzeichen wird in mehrere aufgeteilt; Anführungszeichen helfen nicht) |
+| `configuration` | Build-Konfiguration (Standard: Release) |
+| `derivedDataPath` | Wo Xcodes Build-Produkte liegen, wenn nicht im Ordner des Projekts in `~/Library/Developer/Xcode/DerivedData` |
 | `testplan` | Name des Xcode-Testplans |
 | `numberOfRetries` | Anzahl der Wiederholungsversuche bei fehlgeschlagenen Sprachen — setzt den Simulator zurück, lokalisiert neu, startet neu und führt Tests erneut aus. Nur fehlgeschlagene Geräte werden wiederholt. Wiederholte Ergebnisse werden in der Übersichtstabelle markiert. |
 | `stopAfterFirstError` | Nach dem ersten Fehler anhalten: Die laufende Sprache wird auf allen Geräten beendet, spätere Sprachen werden nicht versucht (eine fehlgeschlagene Simulator-Vorbereitung zählt auch); nie versuchte Sprachen erscheinen als nicht ausgeführt |
@@ -271,13 +274,13 @@ Nur Geräte mit `frameDevice: true` werden gerahmt. Das Rahmen erfolgt automatis
 | `deviceBezel` | Pfad zur Geräterahmen-PNG-Datei oder eine Liste von Pfaden; jeder Screenshot verwendet den Rahmen, der zu seiner Größe passt (pro Gerät) |
 | `runtime` | Legt den Simulator fest, wenn ein Gerät dieses Namens auf mehreren Laufzeiten existiert: eine Version wie `26.5` (pro Gerät). Ohne die Angabe wird das Gerät der neuesten Laufzeit verwendet, und `doctor` warnt |
 | `udid` | Legt einen Simulator über seine UDID fest (pro Gerät) |
+| `framedOutputDirectory` | Ausgabeverzeichnis für gerahmte Screenshots (Standard: `{outputDirectory}/framed`) |
 
 Unbekannte Schlüssel werden vom Lauf und von `doctor` abgelehnt, mit dem nächstliegenden bekannten Schlüssel als Vorschlag (`numberOfRetrys`: Meinten Sie `numberOfRetries`?). Ein doppelt aufgeführtes Gerät oder ein `framedOutputDirectory`, das `outputDirectory` entspricht, wird ebenfalls abgelehnt. Pfade dürfen mit `~` beginnen.
-| `framedOutputDirectory` | Ausgabeverzeichnis für gerahmte Screenshots (Standard: `{outputDirectory}/framed`) |
 
 ## Weitere Optionen
 
 Optionen, die die Beispiele oben nicht zeigen:
 
 - `screenshot run` `--languages`: nur diese der konfigurierten Sprachen (durch Kommas getrennt oder die Option wiederholt)
-- `screenshot create-helper` `--output`: wohin die Helper-Datei geschrieben wird
+- `screenshot create-helper` `--output`: wohin die Helper-Datei geschrieben wird (Standard: `helperPath` aus der Konfiguration, sonst `ascelerate/ScreenshotHelper.swift`)

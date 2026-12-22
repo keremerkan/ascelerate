@@ -21,7 +21,7 @@ Die Tabelle zeigt die Rezensions-ID, die Sternebewertung, das Datum, die Region,
 - `--territory` — nach Rezensionsregion filtern (z. B. `USA`).
 - `--sort` — `recent` (Standard), `oldest`, `critical` (niedrigste Bewertung zuerst) oder `best` (höchste zuerst).
 - `--unanswered` — nur Rezensionen ohne veröffentlichte Antwort.
-- `--limit` — maximale Anzahl anzuzeigender Rezensionen (Standard 50, maximal 200).
+- `--limit` — maximale Anzahl anzuzeigender Rezensionen (Standard 50).
 - `--json` — maschinenlesbare Ausgabe einschließlich der **vollständigen Rezensionstexte und Entwicklerantworten**, sodass keine `info`-Aufrufe pro Rezension nötig sind ([Konventionen](../guides/automation.md#json-output)).
 
 ## Details

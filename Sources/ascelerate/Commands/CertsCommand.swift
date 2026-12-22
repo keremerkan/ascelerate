@@ -106,7 +106,7 @@ struct CertsCommand: AsyncParsableCommand {
       """)
     var type: String?
 
-    @Option(name: .long, help: "Base path for output files. Auto mode: <base>.pem + <base>.cer. Manual CSR: <base>.cer.")
+    @Option(name: .long, help: "Base path for output files. Auto mode: <base>.pem + <base>.cer. Manual CSR: exactly this path.")
     var output: String?
 
     @Flag(name: .customLong("delete-local-files"), help: "After the key and certificate are imported into the login keychain, delete the local files without asking (with --yes they stay otherwise).")
@@ -179,18 +179,12 @@ struct CertsCommand: AsyncParsableCommand {
       let fm = FileManager.default
       let base = output.map(expandPath)
       let folder = base.map { ($0 as NSString).deletingLastPathComponent }.flatMap { $0.isEmpty ? nil : $0 } ?? fm.currentDirectoryPath
-      var isDirectory: ObjCBool = false
-      guard fm.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue, fm.isWritableFile(atPath: folder) else {
-        throw ValidationError("Can't write to \(folder): the folder doesn't exist or isn't writable.")
-      }
+      try requireWritableFolder(folder)
       var pemPath: String?
       var cerPath: String?
       if let base {
-        cerPath = expandPath(try confirmOutputPath(rsaKey != nil ? "\(base).cer" : base, isDirectory: false))
-        if rsaKey != nil { pemPath = expandPath(try confirmOutputPath("\(base).pem", isDirectory: false)) }
-        for path in [cerPath, pemPath].compactMap({ $0 }) where fm.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue {
-          throw ValidationError("\(path) is a folder; give a file name with --output.")
-        }
+        cerPath = try writableOutputPath(rsaKey != nil ? "\(base).cer" : base)
+        if rsaKey != nil { pemPath = try writableOutputPath("\(base).pem") }
       }
 
       print()

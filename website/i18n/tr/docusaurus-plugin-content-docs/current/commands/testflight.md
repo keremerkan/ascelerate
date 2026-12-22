@@ -112,7 +112,7 @@ Test notları build ve dil başına saklanır:
 ascelerate testflight what-to-test view <bundle-id>
 
 # Tek bir dil için; --locale verilmezse mevcut tüm diller güncellenir
-ascelerate testflight what-to-test set <bundle-id> --text "Yeni harita filtrelerini deneyin" --locale tr-TR
+ascelerate testflight what-to-test set <bundle-id> --text "Yeni harita filtrelerini deneyin" --locale tr
 ascelerate testflight what-to-test set <bundle-id> --text "Yeni harita filtrelerini deneyin"
 
 # En yeni build'e, test notu olan en yeni önceki build'in notları kopyalanır (workflow'da await-processing'den sonra)
@@ -128,7 +128,7 @@ JSON biçimi diğer yerelleştirme komutlarıyla aynıdır:
 ```json
 {
   "en-US": { "whatsNew": "Try the new map filters" },
-  "tr-TR": { "whatsNew": "Yeni harita filtrelerini deneyin" }
+  "tr": { "whatsNew": "Yeni harita filtrelerini deneyin" }
 }
 ```
 
@@ -146,7 +146,7 @@ Beta uygulama bilgileri ve inceleme ayrıntıları uygulama düzeyindedir:
 ```bash
 # Dil başına beta uygulama açıklaması ve geri bildirim e-postası
 ascelerate testflight app-info view <bundle-id>
-ascelerate testflight app-info update <bundle-id> --locale tr-TR --feedback-email ben@example.com
+ascelerate testflight app-info update <bundle-id> --locale tr --feedback-email ben@example.com
 ascelerate testflight app-info export <bundle-id> --output beta-app-info.json
 ascelerate testflight app-info import <bundle-id> --file beta-app-info.json
 

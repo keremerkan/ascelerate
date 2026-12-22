@@ -45,6 +45,7 @@ struct ScreenshotRunner: Sendable {
     let bezels = config.devices.contains(where: { $0.frameDevice == true })
       ? framer.loadBezels()
       : []
+    var framing = ScreenshotFramer.Outcome(devicesWithoutBezel: framer.devicesWithoutBezel(bezels))
 
     for (langIndex, language) in config.languages.enumerated() {
       let locale = languageToLocale(language)
@@ -130,7 +131,7 @@ struct ScreenshotRunner: Sendable {
 
       // Frame screenshots for this language
       if !bezels.isEmpty {
-        framer.frameLanguage(language, bezels: bezels)
+        framing += framer.frameLanguage(language, bezels: bezels)
       }
 
       if config.stopAfterFirstError == true && results.contains(where: { !$0.success }) {
@@ -140,7 +141,7 @@ struct ScreenshotRunner: Sendable {
     }
 
     if !bezels.isEmpty {
-      framer.printFramingSummary()
+      framer.printFramingSummary(framing)
     }
 
     if !helperFound {
@@ -160,6 +161,8 @@ struct ScreenshotRunner: Sendable {
     printSummary(results, elapsed: elapsed)
     // A run with a failed device stops a workflow (its finished event came first).
     if results.contains(where: { !$0.success }) { throw ExitCode.failure }
+    // Captured, but not framed as the config asks: said last, as the run's error.
+    if let problem = framing.problem { throw ScreenshotError.framingFailed(problem) }
   }
 
   /// Runs the full per-device prep flow for every device concurrently: optional erase,
@@ -309,7 +312,7 @@ struct ScreenshotRunner: Sendable {
         // The tests passed without writing a screenshot (a scheme or plan of unit tests
         // only, tests that never call setupScreenshots, a write that failed): the
         // previous screenshots must stay.
-        let message = "The tests passed but saved no screenshots. Check that the UI tests call setupScreenshots() and snapshot(_:)."
+        let message = "The tests passed but saved no screenshots. Check that the UI tests call setupScreenshots() and screenshot(_:)."
         EventOutput.log("  [\(device.simulator)] " + red("Failed: \(message)"))
         EventOutput.emit(.device("failed", device.simulator, language: language, message: message))
         results.append(Result(language: language, device: device.simulator, success: false, error: message))
@@ -477,13 +480,18 @@ struct ScreenshotRunner: Sendable {
     // can't be read, "" when it has no marker.
     guard let fileVersion = ScreenshotCommand.CreateHelper.installedVersion(at: url.path) else { return }
 
+    // The path, as the helper may have been found by its content.
+    let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).standardizedFileURL.path + "/"
+    let path = url.standardizedFileURL.path
+    let shown = path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
+    let command = "ascelerate screenshot create-helper -o \(shown.contains(" ") ? "\"\(shown)\"" : shown)"
     guard !fileVersion.isEmpty else {
-      EventOutput.log(yellow("Warning:") + " \(url.lastPathComponent) has no version marker. Run 'ascelerate screenshot create-helper' to regenerate.")
+      EventOutput.log(yellow("Warning:") + " \(url.lastPathComponent) has no version marker. Run '\(command)' to regenerate.")
       return
     }
 
     if fileVersion != currentVersion {
-      EventOutput.log(yellow("Warning:") + " \(url.lastPathComponent) is version \(fileVersion), latest is \(currentVersion). Run 'ascelerate screenshot create-helper' to update.")
+      EventOutput.log(yellow("Warning:") + " \(url.lastPathComponent) is version \(fileVersion), latest is \(currentVersion). Run '\(command)' to update.")
     }
   }
 }

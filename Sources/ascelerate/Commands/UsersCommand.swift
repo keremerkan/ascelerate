@@ -21,10 +21,18 @@ struct UsersCommand: AsyncParsableCommand {
     raw.lowercased().replacingOccurrences(of: "_", with: "-")
   }
 
+  /// A comma-separated list's items. An empty list is refused: it's an empty variable more often
+  /// than "none", and would be sent as no roles or no apps.
+  private static func items(_ value: String, option: String) throws -> [String] {
+    let items = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    guard !items.isEmpty else { throw ValidationError("\(option) is empty.") }
+    return items
+  }
+
   /// Roles from a comma-separated list of names (`app-manager`) or raw values (`APP_MANAGER`).
   static func roles(_ value: String) throws -> [String] {
-    try value.split(separator: ",").map { item in
-      let raw = item.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: "-", with: "_")
+    try items(value, option: "--roles").map { item in
+      let raw = item.uppercased().replacingOccurrences(of: "-", with: "_")
       guard Users.assignableRoles.contains(raw) else {
         throw ValidationError("No role '\(item)'. Roles: \(Users.assignableRoles.map(roleName).joined(separator: ", ")).")
       }
@@ -35,8 +43,8 @@ struct UsersCommand: AsyncParsableCommand {
   /// Apps' IDs from bundle IDs or aliases.
   static func appIDs(_ value: String, client: ASCClient) async throws -> [String] {
     var ids: [String] = []
-    for item in value.split(separator: ",") {
-      ids.append(try await findApp(bundleID: item.trimmingCharacters(in: .whitespaces), client: client).id)
+    for item in try items(value, option: "--apps") {
+      ids.append(try await findApp(bundleID: item, client: client).id)
     }
     return ids
   }

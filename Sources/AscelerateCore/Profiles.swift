@@ -297,6 +297,9 @@ public enum Profiles {
       }
       devices += addingDeviceIDs.filter { !devices.contains($0) }
     }
+    // The profiles of this name and type there are already, to tell a new one from them if the
+    // create's answer is lost. Unread, that's only a lost answer that can't be settled.
+    let earlier = try? await Set(list(name: profile.name, types: [type], client: client).map(\.id))
     do {
       try await delete(id: profile.id, client: client)
     } catch where isTransientError(error) {
@@ -322,13 +325,14 @@ public enum Profiles {
       return try await createNew()
     } catch where isTransientError(error) {
       // The create may have gone through before the connection failed: a profile of exactly that
-      // name and type that isn't the deleted one is the new one (Apple's name filter also matches
+      // name and type that wasn't there before is the new one (Apple's name filter also matches
       // longer names). Otherwise try the create once more. A lookup that fails says nothing about
       // whether the create went through, so it's reported rather than followed by a blind create.
+      guard let earlier else { throw .createFailed(error, deviceUDIDs: udids) }
       let made: Profile?
       do {
         made = try await list(name: profile.name, types: [type], client: client)
-          .first { $0.name == profile.name && $0.id != profile.id }
+          .first { $0.name == profile.name && $0.id != profile.id && !earlier.contains($0.id) }
       } catch {
         throw .createFailed(error, deviceUDIDs: udids)
       }

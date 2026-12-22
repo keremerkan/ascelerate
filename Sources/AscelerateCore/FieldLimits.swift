@@ -67,6 +67,24 @@ extension AppInfoLocaleFields {
   }
 }
 
+extension ProductLocaleFields {
+  /// The fields longer than App Store Connect takes, checked before anything is sent.
+  public var overLimit: [String] {
+    FieldLimits.overLimit([
+      ("name", name, FieldLimits.productDisplayName), ("description", description, FieldLimits.productDescription),
+    ])
+  }
+}
+
+extension GroupLocaleFields {
+  /// The fields longer than App Store Connect takes, checked before anything is sent.
+  public var overLimit: [String] {
+    FieldLimits.overLimit([
+      ("name", name, FieldLimits.productDisplayName), ("customAppName", customAppName, FieldLimits.customAppName),
+    ])
+  }
+}
+
 /// Languages of a localization file with fields over their limits: nothing is sent.
 public struct FieldsOverLimit: LocalizedError, Sendable {
   public let problems: [String: [String]]

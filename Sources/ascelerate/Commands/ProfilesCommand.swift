@@ -173,10 +173,10 @@ struct ProfilesCommand: AsyncParsableCommand {
     @Option(name: .customLong("bundle-id"), help: "Bundle identifier (e.g. com.example.MyApp).")
     var bundleIdentifier: String?
 
-    @Option(name: .long, help: "Certificate serial numbers (comma-separated, or 'all').")
+    @Option(name: .long, help: "Certificate serial numbers (comma-separated), or 'all' (every one that fits the profile type and hasn't expired).")
     var certificates: String?
 
-    @Option(name: .long, help: "Device names or UDIDs (comma-separated, or 'all'). Required for dev/adhoc profiles.")
+    @Option(name: .long, help: "Device names or UDIDs (comma-separated), or 'all' (every enabled one that fits the profile type). Required for dev/adhoc profiles.")
     var devices: String?
 
     @Option(name: .long, help: "Save the profile to this path (.mobileprovision).")
@@ -199,7 +199,7 @@ struct ProfilesCommand: AsyncParsableCommand {
     private func promptCertificates(profileType: ASCEnum.ProfileCreateRequestProfileType, client: ASCClient) async throws -> [String] {
       let neededFamily = Profiles.certificateFamily(forProfileType: profileType.rawValue)
 
-      let filtered = try await fetchCertificates(fitting: profileType.rawValue, client: client).sorted {
+      let filtered = try await usableCertificates(for: profileType, client: client).sorted {
         ($0.expirationDate ?? .distantPast) > ($1.expirationDate ?? .distantPast)
       }
 
@@ -219,11 +219,28 @@ struct ProfilesCommand: AsyncParsableCommand {
       return selected.map(\.id)
     }
 
-    private func promptDevices(client: ASCClient) async throws -> [String] {
-      let allDevices = try await Devices.list(statuses: ["ENABLED"], client: client)
-      guard !allDevices.isEmpty else {
-        throw ValidationError("No enabled devices found. Register one first with 'devices register'.")
+    /// The certificates that fit the profile type and haven't expired, as a reissue takes them.
+    private func usableCertificates(
+      for type: ASCEnum.ProfileCreateRequestProfileType, client: ASCClient
+    ) async throws -> [Certificates.Certificate] {
+      Profiles.reissueContents(
+        profileType: type.rawValue, devices: [], certificates: try await fetchCertificates(client: client)
+      ).certificates
+    }
+
+    /// The enabled devices that can be in a profile of the type (only Macs in a Mac one, and so on).
+    private func usableDevices(
+      for type: ASCEnum.ProfileCreateRequestProfileType, client: ASCClient
+    ) async throws -> [Devices.Device] {
+      let devices = try await Devices.list(statuses: ["ENABLED"], client: client).filter { Profiles.fits($0, profileType: type.rawValue) }
+      guard !devices.isEmpty else {
+        throw ValidationError("No enabled device fits a \(formatState(type.rawValue)) profile. Register one first with 'devices register'.")
       }
+      return devices
+    }
+
+    private func promptDevices(profileType: ASCEnum.ProfileCreateRequestProfileType, client: ASCClient) async throws -> [String] {
+      let allDevices = try await usableDevices(for: profileType, client: client)
 
       let selected = try promptMultiSelection(
         "Enabled devices",
@@ -235,7 +252,7 @@ struct ProfilesCommand: AsyncParsableCommand {
         defaultAll: true
       )
       if selected.count == allDevices.count {
-        print("Using all \(allDevices.count) enabled device(s).")
+        print("Using all \(allDevices.count) enabled device(s) that fit.")
       }
       return selected.map(\.id)
     }
@@ -287,7 +304,7 @@ struct ProfilesCommand: AsyncParsableCommand {
       if let certificates {
         if certificates.lowercased() == "all" {
           let neededFamily = Profiles.certificateFamily(forProfileType: profileType.rawValue)
-          let filtered = try await fetchCertificates(fitting: profileType.rawValue, client: client)
+          let filtered = try await usableCertificates(for: profileType, client: client)
           guard !filtered.isEmpty else {
             throw ValidationError("No \(neededFamily.lowercased()) certificates found in your account.")
           }
@@ -313,12 +330,9 @@ struct ProfilesCommand: AsyncParsableCommand {
       let deviceIDs: [String]?
       if let devices {
         if devices.lowercased() == "all" {
-          let allDevices = try await Devices.list(statuses: ["ENABLED"], client: client)
-          guard !allDevices.isEmpty else {
-            throw ValidationError("No enabled devices found in your account.")
-          }
+          let allDevices = try await usableDevices(for: profileType, client: client)
           deviceIDs = allDevices.map(\.id)
-          print("Using all \(allDevices.count) enabled device(s).")
+          print("Using all \(allDevices.count) enabled device(s) that fit.")
         } else {
           let identifiers = devices.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
           var resolved: [String] = []
@@ -331,10 +345,13 @@ struct ProfilesCommand: AsyncParsableCommand {
           deviceIDs = resolved
         }
       } else if Profiles.needsDevices(profileType.rawValue) {
-        deviceIDs = try await promptDevices(client: client)
+        deviceIDs = try await promptDevices(profileType: profileType, client: client)
       } else {
         deviceIDs = nil
       }
+
+      // Before anything is created: a profile that can't be saved would be made all the same.
+      let outputPath = try output.map(writableOutputPath)
 
       print()
       print("Create provisioning profile:")
@@ -363,8 +380,7 @@ struct ProfilesCommand: AsyncParsableCommand {
       print("  State:   \(created.state.map { formatState($0) } ?? "—")")
       print("  Expires: \(created.expirationDate.map { formatDate($0) } ?? "—")")
 
-      if let output, let profileData = created.content {
-        let outputPath = expandPath(try confirmOutputPath(output, isDirectory: false))
+      if let outputPath, let profileData = created.content {
         try profileData.write(to: URL(fileURLWithPath: outputPath))
         print("  Saved to: \(outputPath)")
       }

@@ -240,6 +240,8 @@ screenshots/framed/
     └── ...
 ```
 
+フレーミングできないスクリーンショットや、使えるベゼルのないデバイスがあると、残りの処理を終えてから終了コード 1 で終了します。設定から外したデバイスのフレーミング済みスクリーンショットは削除されず、名前が表示されます。
+
 `frameDevice: true` のデバイスのみがフレーミングされます。フレーミングは `screenshot run` 中に各言語の後で自動的に実行されるか、`screenshot frame` で独立して実行できます。
 
 ## オプション
@@ -259,8 +261,9 @@ screenshots/framed/
 | `cleanBuild` | ビルド前に `clean` を実行 |
 | `headless` | シミュレータのウィンドウを開かない（Xcode 27ではDeviceHub、それ以前はSimulator.app） |
 | `helperPath` | バージョンチェック用のScreenshotHelper.swiftへのパス |
-| `launchArguments` | アプリに渡す追加の起動引数 |
-| `configuration` | ビルド構成（例: Debug、Release） |
+| `launchArguments` | アプリに渡す追加の起動引数（空白を含む項目は複数の引数に分割されます。引用符で囲んでも分割されます） |
+| `configuration` | ビルド構成（デフォルト：Release） |
+| `derivedDataPath` | Xcode のビルド成果物の場所。`~/Library/Developer/Xcode/DerivedData` のプロジェクトのフォルダにない場合に指定します |
 | `testplan` | Xcodeテストプラン名 |
 | `numberOfRetries` | 失敗した言語の再試行回数 — シミュレーターをリセットし、再ローカライズ、再起動してテストを再実行します。失敗したデバイスのみ再試行されます。再試行された結果はサマリーテーブルに表示されます。 |
 | `stopAfterFirstError` | 最初の失敗で停止：実行中の言語はすべてのデバイスで最後まで実行され、以降の言語は試されません（シミュレーターの準備の失敗も含みます）。試されなかった言語は未実行として表示されます |
@@ -271,13 +274,13 @@ screenshots/framed/
 | `deviceBezel` | デバイスベゼルPNGファイルへのパス、またはパスのリスト。各スクリーンショットにはサイズに合うベゼルが使われます（デバイスごと） |
 | `runtime` | 同じ名前のデバイスが複数のランタイムにある場合にシミュレータを固定します。`26.5` などのバージョンを指定します（デバイスごと）。指定しない場合は最新のランタイムのデバイスを使い、`doctor` が警告します |
 | `udid` | UDIDでシミュレータを1台に固定します（デバイスごと） |
+| `framedOutputDirectory` | フレーミングされたスクリーンショットの出力ディレクトリ（デフォルト：`{outputDirectory}/framed`） |
 
 不明なキーは、実行時にも `doctor` でも拒否され、最も近い既知のキーが提案されます（`numberOfRetrys`：`numberOfRetries` のことですか？）。同じデバイスを2回指定した場合や、`framedOutputDirectory` が `outputDirectory` と同じ場合も拒否されます。パスは `~` で始めることができます。
-| `framedOutputDirectory` | フレーミングされたスクリーンショットの出力ディレクトリ（デフォルト：`{outputDirectory}/framed`） |
 
 ## その他のオプション
 
 上の例に出てこないオプション：
 
 - `screenshot run` `--languages`：設定した言語のうちこれらだけ（カンマ区切り、またはオプションを繰り返す）
-- `screenshot create-helper` `--output`：helper ファイルの書き出し先
+- `screenshot create-helper` `--output`：helper ファイルの書き出し先（デフォルトは設定の `helperPath`、なければ `ascelerate/ScreenshotHelper.swift`）

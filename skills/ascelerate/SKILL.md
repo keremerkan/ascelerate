@@ -529,7 +529,7 @@ ascelerate ads negatives remove --campaign X [--match exact|broad] "term"...
 ascelerate ads adgroups create --campaign X --name "Exact" [--like "Existing Group"] [--default-bid 1.00] [--search-match on|off] [--cpa-goal 0.80] [--min-age 18] [--max-age 24] [--enabled]   # copies --like's pricing, bidding, CPA goal and targeting; created PAUSED unless --enabled
 ascelerate ads keywords copy --campaign X --from "Group A" --to "Group B" [--match exact|broad]   # text, match type, bid, status; skips ones already there
 ascelerate ads adgroups update "Group" --campaign X [--name N] [--default-bid B] [--search-match on|off] [--cpa-goal G]
-ascelerate ads adgroups create --campaign X --automated               # the automated ad group a Max Conversions campaign needs (campaigns create adds it); created ENABLED, serves at once in a running campaign
+ascelerate ads adgroups create --campaign X --automated [--name N]    # the automated ad group a Max Conversions campaign needs (campaigns create adds it); created ENABLED, serves at once in a running campaign
 ascelerate ads adgroups pause|resume --campaign X "Group"...
 ascelerate ads recommendations apply|dismiss <recommendation-id>...    # IDs from `ads recommendations`; apply changes the budget/target CPA
 ascelerate ads product-pages --app <app> [--json]                      # the app's product pages as Apple Ads sees them (custom pages come from App Store Connect)
@@ -657,11 +657,11 @@ Capture App Store screenshots from simulators using UI tests. Replaces fastlane 
 
 ```bash
 ascelerate screenshot init [-y]                     # Generate config and helper in ascelerate/ directory
-ascelerate screenshot create-helper [-o X] [-y]     # Generate ScreenshotHelper.swift for UITest target
+ascelerate screenshot create-helper [-o X] [-y]     # Generate or update ScreenshotHelper.swift for the UITest target (default path: the config's helperPath)
 ascelerate screenshot run                           # Capture screenshots
 ascelerate screenshot run -l en-US,tr-TR            # Override languages (subset of configured), comma-separated
 ascelerate screenshot run --json-events             # Progress as JSON Lines on stdout (start, build, language, device, finished); readable log on stderr
-ascelerate screenshot frame                         # Frame captured screenshots with device bezels
+ascelerate screenshot frame                         # Frame captured screenshots with device bezels (exit 1 when one can't be framed or a device has no usable bezel)
 ascelerate screenshot doctor [--json]               # Check config and environment for problems
 ascelerate screenshot setup-prompt [--design] [--copy]  # Instructions for a coding agent to set up capture (or a design generator)
 ```

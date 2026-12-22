@@ -226,7 +226,7 @@ struct ScreenshotTestRunner: Sendable {
         candidates.append(url)
       }
     }
-    if let newest = candidates.max(by: { modificationDate($0) < modificationDate($1) }) {
+    if let newest = best(of: candidates) {
       EventOutput.log("  Using xctestrun: \(newest.path)")
       return newest.path
     }
@@ -240,10 +240,25 @@ struct ScreenshotTestRunner: Sendable {
       includingPropertiesForKeys: [.contentModificationDateKey]
     ) else { return nil }
 
-    // The scheme's own (Xcode names it `<scheme>_…`) before any other's, newest first.
-    let all = contents.filter { $0.pathExtension == "xctestrun" }
-    let scheme = all.filter { $0.lastPathComponent.hasPrefix("\(config.scheme)_") }
-    return (scheme.isEmpty ? all : scheme).max { modificationDate($0) < modificationDate($1) }
+    return best(of: contents.filter { $0.pathExtension == "xctestrun" })
+  }
+
+  /// The newest of the files that fit the scheme, the simulator and the test plan best.
+  private func best(of files: [URL]) -> URL? {
+    let fitting = Set(Self.fitting(files.map(\.lastPathComponent), scheme: config.scheme, testplan: config.testplan))
+    return files.filter { fitting.contains($0.lastPathComponent) }.max { modificationDate($0) < modificationDate($1) }
+  }
+
+  /// The xctestrun names to choose from. Xcode names them `<scheme>_[<test plan>_]<platform>…`: the
+  /// scheme's before any other's, then a simulator's before a device's or a Mac's, then the
+  /// configured test plan's. A rule that would leave none is passed over.
+  static func fitting(_ names: [String], scheme: String, testplan: String?) -> [String] {
+    var rules: [(String) -> Bool] = [{ $0.hasPrefix("\(scheme)_") }, { $0.contains("_iphonesimulator") }]
+    if let testplan { rules.append { $0.hasPrefix("\(scheme)_\(testplan)_") } }
+    return rules.reduce(names) { names, fits in
+      let kept = names.filter(fits)
+      return kept.isEmpty ? names : kept
+    }
   }
 
   private func modificationDate(_ url: URL) -> Date {

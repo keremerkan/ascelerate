@@ -112,7 +112,8 @@ public enum Users {
   }
 
   /// Changes a person's roles, whether they see all apps (else `appIDs`), or their access to
-  /// Certificates, Identifiers & Profiles; nil leaves each as it is. Returns them as saved.
+  /// Certificates, Identifiers & Profiles; nil leaves each as it is. Returns them as saved; their
+  /// apps are nil when they couldn't be read afterwards (the change is saved all the same).
   public static func update(
     id: String, roles: [String]? = nil, allAppsVisible: Bool? = nil, appIDs: [String]? = nil,
     provisioningAllowed: Bool? = nil, client: ASCClient
@@ -122,7 +123,14 @@ public enum Users {
       id: id,
       relationships: appIDs.map { ids in .init(visibleApps: .init(data: ids.map { .init(id: $0, _type: "apps") })) },
       _type: "users")))).ok.body.json.data
-    return try await user(saved, client: client)
+    do {
+      return try await user(saved, client: client)
+    } catch {
+      let a = saved.attributes
+      return User(
+        id: saved.id, username: a?.username, firstName: a?.firstName, lastName: a?.lastName, roles: a?.roles ?? [],
+        allAppsVisible: a?.allAppsVisible ?? false, provisioningAllowed: a?.provisioningAllowed ?? false, apps: nil)
+    }
   }
 
   /// Takes a person off the team.
@@ -163,7 +171,8 @@ public enum Users {
   }
 
   /// Invites someone (App Store Connect emails them at once) with roles, and all apps or
-  /// `appIDs`; returns the invitation.
+  /// `appIDs`; returns the invitation, its apps nil when they couldn't be read afterwards (the
+  /// invitation is out all the same).
   public static func invite(
     email: String, firstName: String, lastName: String, roles: [String], allAppsVisible: Bool, appIDs: [String],
     provisioningAllowed: Bool, client: ASCClient
@@ -174,7 +183,15 @@ public enum Users {
         provisioningAllowed: provisioningAllowed, roles: roles),
       relationships: allAppsVisible ? nil : .init(visibleApps: .init(data: appIDs.map { .init(id: $0, _type: "apps") })),
       _type: "userInvitations")))).created.body.json.data
-    return try await invitation(created, client: client)
+    do {
+      return try await invitation(created, client: client)
+    } catch {
+      let a = created.attributes
+      return Invitation(
+        id: created.id, email: a?.email, firstName: a?.firstName, lastName: a?.lastName, roles: a?.roles ?? [],
+        allAppsVisible: a?.allAppsVisible ?? false, provisioningAllowed: a?.provisioningAllowed ?? false,
+        expirationDate: a?.expirationDate, apps: nil)
+    }
   }
 
   /// Withdraws an invitation; its link stops working.

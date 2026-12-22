@@ -26,6 +26,24 @@ enum ClientFactory {
     throw ValidationError("ASCELERATE_DRY_RUN='\(raw)' is neither on (1, true, yes, on) nor off (0, false, no, off); nothing was run.")
   }
 
+  /// `ASCELERATE_MAX_RATE_LIMIT_WAIT`, the most seconds a run waits for API limits in total (App
+  /// Store Connect's and Apple Ads' alike); nil without one. Text that isn't a number is refused by
+  /// `checkRateLimitEnvironment`: read as nil, it would mean no cap at all.
+  static let maxRateLimitWait = seconds(ProcessInfo.processInfo.environment["ASCELERATE_MAX_RATE_LIMIT_WAIT"] ?? "")
+
+  /// Seconds from the variable's text; nil for anything but a number from 0 up.
+  static func seconds(_ text: String) -> TimeInterval? {
+    // A day is more than any limit asks for, and keeps the number fit for an Int.
+    TimeInterval(text.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= 0 ? min($0, 86_400) : nil }
+  }
+
+  /// Refuses an `ASCELERATE_MAX_RATE_LIMIT_WAIT` that isn't a number of seconds, before anything runs.
+  static func checkRateLimitEnvironment() throws {
+    let raw = ProcessInfo.processInfo.environment["ASCELERATE_MAX_RATE_LIMIT_WAIT"] ?? ""
+    guard !raw.trimmingCharacters(in: .whitespaces).isEmpty, maxRateLimitWait == nil else { return }
+    throw ValidationError("ASCELERATE_MAX_RATE_LIMIT_WAIT='\(raw)' isn't a number of seconds (such as 300, or 0 not to wait); nothing was run.")
+  }
+
   /// An App Store Connect client (ASCKit, generated from Apple's spec). It waits out the hourly
   /// API limit (see `rateLimitWait`) unless `waitsForRateLimit` is false.
   static func makeClient(waitsForRateLimit: Bool = true) throws -> ASCClient {
@@ -44,8 +62,7 @@ enum ClientFactory {
   /// Waiting for the hourly API limit, capped by `ASCELERATE_MAX_RATE_LIMIT_WAIT` (seconds in
   /// total for the run; 0 fails at the first 429 as before).
   private static var rateLimitWait: ASCRateLimitWait {
-    let cap = ProcessInfo.processInfo.environment["ASCELERATE_MAX_RATE_LIMIT_WAIT"].flatMap(TimeInterval.init)
-    return ASCRateLimitWait(maxTotalWait: cap) { RateLimitNotice.shared.update(resumeAt: $0) }
+    ASCRateLimitWait(maxTotalWait: maxRateLimitWait) { RateLimitNotice.shared.update(resumeAt: $0) }
   }
 }
 

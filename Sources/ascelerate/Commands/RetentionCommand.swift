@@ -227,11 +227,18 @@ extension SubCommand {
         print("Create retention message '\(name)'\(locale.map { " with \(localeName($0))" } ?? "").")
         guard confirm("Create it? [y/N] ") else { return cancelled() }
         let created = try await RetentionMessages.create(appID: app.id, name: name, client: client)
-        if let locale, let header, let body {
-          try await RetentionMessages.save(
-            locale: locale, header: header, body: body, versionID: created.version, existing: nil, client: client)
-        }
         success("Created", "retention message '\(name)' (id: \(created.message)).")
+        if let locale, let header, let body {
+          do {
+            try await RetentionMessages.save(
+              locale: locale, header: header, body: body, versionID: created.version, existing: nil, client: client)
+            success("Added", localeName(locale))
+          } catch {
+            // The message is there: running this again would make a second one.
+            throw ValidationError(
+              "The message was created, but not its \(localeName(locale)) text: \(describeError(error))\nAdd it with 'sub retention-message localizations set \(bundleID) \(created.message) --locale … --header … --body …'.")
+          }
+        }
       }
     }
 
@@ -480,6 +487,9 @@ extension SubCommand {
         let chosen = message.lowercased() == "none" ? nil : try RetentionMessage.find(message, in: messages)
         var offerIDs: [String]?
         if let offers {
+          guard !offers.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw ValidationError("--offers is empty; give offer IDs, or 'none' to show no offers.")
+          }
           let available = try await Subscriptions.retentionOffers(subscriptionID: sub.id, client: client)
           offerIDs = try offers.lowercased() == "none" ? [] : offers.split(separator: ",").map { part in
             let name = part.trimmingCharacters(in: .whitespaces)
@@ -506,7 +516,7 @@ extension SubCommand {
 
       @OptionGroup var arguments: Arguments
 
-      @Option(name: .long, help: "The submission's platform: ios, macos, tvos, visionos (default ios).")
+      @Option(name: .long, help: "The submission's platform: ios, macos, tvos, visionos (default: the app's platform, or the one with a version being prepared).")
       var platform: String?
 
       @Flag(name: .shortAndLong, help: "Skip the confirmation prompt.")
@@ -518,7 +528,12 @@ extension SubCommand {
         let (app, messages, _) = try await RetentionMessage.context(bundleID: arguments.bundleID, products: false, client: client)
         let message = try RetentionMessage.find(arguments.message, in: messages)
         let version = try RetentionMessage.editableVersion(of: message)
-        let platform = (try platform.map(parsePlatform) ?? .ios).rawValue
+        let platform: String
+        if let given = self.platform {
+          platform = try parsePlatform(given).rawValue
+        } else {
+          platform = try await defaultReviewPlatform(appID: app.id, client: client)
+        }
         guard confirm("Add '\(message.name)' to the \(formatState(platform)) draft submission? [y/N] ") else { return cancelled() }
         try await ReviewSubmissions.add(
           RetentionMessages.reviewItem(versionID: version.id), appID: app.id, platform: platform, client: client)

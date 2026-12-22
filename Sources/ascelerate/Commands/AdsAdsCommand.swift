@@ -127,8 +127,8 @@ extension AdsCommand {
       static let configuration = CommandConfiguration(
         abstract: "Create an ad that sends an ad group's taps to a product page (Apple reviews it before it serves).",
         discussion: """
-          Only one ad per ad group can serve. With --enabled the ad group's serving ad is paused first; \
-          otherwise the new ad is created paused. To show a custom product page for some searches only, \
+          Only one ad per ad group can serve. The new ad is created paused; with --enabled the ad \
+          group's serving ad is then paused and the new one enabled. To show a custom product page for some searches only, \
           put their keywords in an ad group of their own ('ads adgroups create', 'ads keywords add').
           """
       )
@@ -344,7 +344,6 @@ extension Ads {
     }.filter { $0.deleted != true }
   }
 
-  /// Sets an ad's status (one request; shown and skipped under dry run).
   /// Pauses the ad group's serving ads, then enables `ad` (one ad per ad group serves). When
   /// the enabling fails, the error says which ads were paused, so the group isn't left without a
   /// serving ad unnoticed. A nil `ad` (a dry run's) only previews the pauses.
@@ -361,12 +360,13 @@ extension Ads {
     } catch {
       if !paused.isEmpty {
         try? FileHandle.standardError.write(contentsOf: Data(
-          "Paused in \(group): \(paused.joined(separator: ", ")), but the new ad wasn't enabled, so nothing serves there; resume one with 'ascelerate ads ads resume'.\n".utf8))
+          "Paused in \(group): \(paused.joined(separator: ", ")), but the ad to enable wasn't, so nothing serves there; resume one with 'ascelerate ads ads resume'.\n".utf8))
       }
       throw error
     }
   }
 
+  /// Sets an ad's status (one request; shown and skipped under dry run).
   static func setAdStatus(_ ad: Components.Schemas.Ad, _ status: Components.Schemas.AdStatus, _ ads: AdsConfig, client: Client) async throws {
     guard try await unlessDryRunStopped({
       try await client.putAdsId(

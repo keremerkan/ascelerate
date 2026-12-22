@@ -262,12 +262,20 @@ struct ScreenshotCommand: AsyncParsableCommand {
       for device in config.devices {
         do {
           let sim = try simulatorManager.findDevice(name: device.simulator, runtime: device.runtime, udid: device.udid)
-          let runtimes = try simulatorManager.candidates(name: device.simulator)
-          if runtimes.count > 1 && device.runtime == nil && device.udid == nil {
+          // The devices the entry could mean: one with 'udid:', else the name's on the pinned
+          // runtime or on any.
+          let named = device.udid != nil ? [] : try simulatorManager.candidates(name: device.simulator)
+            .filter { candidate in device.runtime.map { SimulatorManager.runtime(candidate.runtime, matches: $0) } ?? true }
+          let chosen = named.first { $0.device.udid == sim.udid }?.runtime ?? "?"
+          let runtimes = Set(named.map(\.runtime)).count
+          let twins = named.count { $0.runtime == chosen }
+          if twins > 1 {
+            // A runtime doesn't tell them apart.
+            warn("Simulator", "\(twins) simulators are named '\(device.simulator)' on \(SimulatorManager.runtimeLabel(chosen)); the run uses \(sim.udid). Pin one with 'udid:'.")
+          } else if runtimes > 1 {
             // Several runtimes have the name: the run takes the newest, which can change
             // when a runtime is installed.
-            let chosen = runtimes.first { $0.device.udid == sim.udid }?.runtime ?? "?"
-            warn("Simulator", "'\(device.simulator)' is on \(runtimes.count) runtimes; the run uses \(SimulatorManager.runtimeLabel(chosen)) (\(sim.udid)). Pin one with 'runtime:' or 'udid:'.")
+            warn("Simulator", "'\(device.simulator)' is on \(runtimes) runtimes; the run uses \(SimulatorManager.runtimeLabel(chosen)) (\(sim.udid)). Pin one with 'runtime:' or 'udid:'.")
           } else {
             pass("Simulator", "\(device.simulator) (\(sim.udid))")
           }
@@ -439,7 +447,7 @@ struct ScreenshotCommand: AsyncParsableCommand {
       abstract: "Generate ScreenshotHelper.swift to add to your UITest target."
     )
 
-    @Option(name: .shortAndLong, help: "Output file path.")
+    @Option(name: .shortAndLong, help: "Output file path (default: the config's helperPath, else \(ScreenshotCommand.defaultHelperPath)).")
     var output: String?
 
     @Flag(name: .shortAndLong, help: "Overwrite an existing file without asking.")
@@ -448,12 +456,13 @@ struct ScreenshotCommand: AsyncParsableCommand {
     func run() throws {
       if yes { autoConfirm = true }
       let filename: String
+      // The helper the tests use, when the config names it: a copy elsewhere would update nothing.
+      let defaultPath = (try? ScreenshotConfig.load(from: ScreenshotCommand.configPath))?.helperPath ?? ScreenshotCommand.defaultHelperPath
       if let output {
         filename = output
       } else if yes {
-        filename = ScreenshotCommand.defaultHelperPath
+        filename = defaultPath
       } else {
-        let defaultPath = ScreenshotCommand.defaultHelperPath
         let input = readAnswer("Enter filename [\(defaultPath)]: ", optional: true)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         filename = input.isEmpty ? defaultPath : input
       }

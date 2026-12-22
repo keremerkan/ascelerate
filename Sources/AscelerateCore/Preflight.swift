@@ -207,7 +207,7 @@ public enum Preflight {
     ).ok.body.json.data
     async let appInfo = appInformation(appID: appID, client: client)
     async let review = ReviewInformation.appStore(versionID: versionID, client: client)
-    async let schedule = AppPricing.schedule(appID: appID, client: client)
+    async let schedule = AppPricing.schedule(appID: appID, automatic: false, client: client)
     async let availability = AppAvailability.availability(appID: appID, client: client)
 
     let versionAttributes = try await version.attributes

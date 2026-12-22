@@ -21,7 +21,7 @@ La tabla muestra el ID de la reseña, la valoración en estrellas, la fecha, el 
 - `--territory`: filtra por el código del país o región de la reseña (p. ej., `USA`).
 - `--sort`: `recent` (predeterminado), `oldest`, `critical` (primero la valoración más baja) o `best` (primero la más alta).
 - `--unanswered`: solo las reseñas sin respuesta publicada.
-- `--limit`: número máximo de reseñas que se muestran (50 de forma predeterminada, 200 como máximo).
+- `--limit`: número máximo de reseñas que se muestran (50 de forma predeterminada).
 - `--json`: salida legible por máquinas que incluye el **texto completo de las reseñas y las respuestas del desarrollador**, de modo que no hace falta llamar a `info` para cada reseña ([convenciones](../guides/automation.md#json-output)).
 
 ## Detalles

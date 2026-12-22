@@ -154,7 +154,8 @@ extension AdsCommand.Keywords {
             filters: filters,
             sorting: [.init(field: "rankInGenre", order: .asc)],
             timeRange: .init(start: start, end: end, timeZone: .utc, granularity: monthly ? .monthly : .weeklySunSat),
-            pagination: .init(offset: 0, pageSize: limit)
+            // With --term, everything ranked: a term cut by --limit isn't an unranked one.
+            pagination: .init(offset: 0, pageSize: terms.isEmpty ? limit : 1000)
           ))
         ).ok.body.json.result?.rows ?? []
       }
@@ -162,7 +163,7 @@ extension AdsCommand.Keywords {
       let returned = Set(rows.compactMap { $0.searchTerm?.lowercased() })
       let report = Report(
         start: start, end: end, genre: genre,
-        rows: rows.compactMap { r in
+        rows: rows.prefix(limit).compactMap { r in
           r.searchTerm.map {
             Row(
               searchTerm: $0, countryOrRegion: r.countryOrRegion, rankInGenre: r.rankInGenre,
@@ -431,7 +432,7 @@ extension AdsCommand {
       func run() async throws {
         jsonOption.activate()
         let ads = try Ads.config()
-        let scope = try await Ads.Scope.resolve(ads, app: app, campaign: nil)
+        let scope = try await Ads.Scope.resolve(ads, app: app, campaign: nil, names: false)
         let entries = try await Ads.withClient(ads) { try await Recommendations.open(ads, scope: scope, client: $0) }
 
         if jsonOption.json { try printJSON(entries); return }
@@ -497,26 +498,37 @@ extension AdsCommand {
         for e in targets {
           let context = try Ads.context(ads)
           // Under dry run every request is shown, not only the first.
-          guard try await unlessDryRunStopped({
+          guard let (failure, states) = try await unlessDryRunStopped({ () -> (Components.Schemas.RecommendationResponseError?, [String]) in
             switch (e.kind == "DAILY_BUDGET", apply) {
             case (true, true):
-              _ = try await client.applyDailyBudgetRecommendations(
+              let answer = try await client.applyDailyBudgetRecommendations(
                 headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
-              ).ok
+              ).ok.body.json
+              return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (true, false):
-              _ = try await client.dismissDailyBudgetRecommendations(
+              let answer = try await client.dismissDailyBudgetRecommendations(
                 headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
-              ).ok
+              ).ok.body.json
+              return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (false, true):
-              _ = try await client.applyTargetCpaRecommendations(
+              let answer = try await client.applyTargetCpaRecommendations(
                 headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
-              ).ok
+              ).ok.body.json
+              return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (false, false):
-              _ = try await client.dismissTargetCpaRecommendations(
+              let answer = try await client.dismissTargetCpaRecommendations(
                 headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
-              ).ok
+              ).ok.body.json
+              return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             }
-          }) != nil else { continue }
+          }) else { continue }
+          // The answer is a list with a place for an error: HTTP 200 alone doesn't say it was done.
+          if let failure {
+            throw ValidationError("Apple Ads refused \(e.label): \([failure.code, failure.message].compactMap { $0 }.joined(separator: " — "))")
+          }
+          if let state = states.first(where: { $0 != done.uppercased() }) {
+            throw ValidationError("\(e.label) wasn't \(done.lowercased()): Apple Ads lists it as \(formatState(state)).")
+          }
           print(green(done) + " \(e.label).")
         }
       }

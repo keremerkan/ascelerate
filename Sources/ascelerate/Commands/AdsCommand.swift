@@ -282,20 +282,28 @@ struct AdsCommand: AsyncParsableCommand {
             ? .init(bidStrategyType: .init(value1: .maxConversions), bidStrategyGoal: .init(value1: .install), bid: try Ads.money(bid ?? "", currency: currency))
             : .init(bidStrategyType: .init(value1: .manualCpt), bidStrategyGoal: .init(value1: .tap))
 
+          // What the ad group copies is read and checked before the campaign exists, so a failure
+          // here leaves nothing half made, and before the confirmation, which names it.
+          var sourceGroup: Components.Schemas.AdGroup?
+          var sourceGroups = 0
+          if !maxConversions, let sourceID = source?.id {
+            let groups = try await Ads.adGroups(campaignID: sourceID, ads, client: client)
+            (sourceGroup, sourceGroups) = (groups.first, groups.count)
+          }
+          let searchMatchOn = searchMatch.map { $0.lowercased() == "on" } ?? sourceGroup?.automatedKeywordsOptIn ?? true
+
           let kind = maxConversions ? "Max Conversions, bid ceiling \(Ads.Amount(try Ads.money(bid ?? "", currency: currency)).formatted)" : "Manual CPT, default bid \(Ads.Amount(try Ads.money(defaultBid ?? "", currency: currency)).formatted)"
           print("Creating campaign '\(name)' (\(storefronts.joined(separator: ", "))), \(kind), daily budget \(Ads.Amount(budget).formatted)"
             + (source.map { ", settings from \($0.name ?? "-")" } ?? "") + (enabled ? "." : ", paused."))
+          if let sourceGroup {
+            print("Its ad group is set up like '\(sourceGroup.name ?? "-")'\(sourceGroups > 1 ? ", the first of \(sourceGroups) ad groups there" : "").")
+          }
+          if !maxConversions { print("Search Match: \(searchMatchOn ? "on" : "off").") }
           guard confirm("Create it? [y/N] ") else {
             print(yellow("Cancelled."))
             return
           }
 
-          // What the ad group copies is read and checked before the campaign exists, so a failure
-          // here leaves nothing half made.
-          var sourceGroup: Components.Schemas.AdGroup?
-          if !maxConversions, let sourceID = source?.id {
-            sourceGroup = try await Ads.adGroups(campaignID: sourceID, ads, client: client).first
-          }
           let deviceTargeting = try sourceGroup?.targeting?.value1.deviceClass.map {
             Components.Schemas.AdGroupTargetingCreate(deviceClass: .init(value1: try Ads.convert($0.value1, to: Components.Schemas.TargetingDataCreate.self)))
           }
@@ -327,7 +335,7 @@ struct AdsCommand: AsyncParsableCommand {
           } else {
             group = .init(
               name: "\(name) Ad Group", campaignId: campaignID, startTime: Date(), pricingModel: .init(value1: .cpt),
-              automatedKeywordsOptIn: searchMatch.map { $0.lowercased() == "on" } ?? sourceGroup?.automatedKeywordsOptIn ?? true,
+              automatedKeywordsOptIn: searchMatchOn,
               status: .init(value1: .enabled),
               bidStrategy: .init(value1: .init(
                 bidStrategyType: .init(value1: .manualCpt), bidStrategyGoal: .init(value1: .tap),

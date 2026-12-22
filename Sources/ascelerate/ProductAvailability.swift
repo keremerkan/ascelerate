@@ -1,5 +1,6 @@
 import ASCKit
 import ArgumentParser
+import AscelerateCore
 import Foundation
 
 /// Shared driver for `iap availability` / `sub availability`. Fetches the current
@@ -9,7 +10,7 @@ import Foundation
 /// wholesale schedule replacement. `missingNote` is the view-mode message when
 /// no availability is set. `--remove all` empties the list, which takes the product off sale
 /// (App Store Connect's Remove from Sale), and `--remove-from-sale` is the same; `--add all`
-/// adds the app's territories (`inherited`).
+/// adds the app's territories (`inherited`). `offSaleNote` says what stays on sale then.
 func runProductAvailability(
   productID: String,
   missingNote: String,
@@ -20,6 +21,8 @@ func runProductAvailability(
   verbose: Bool,
   fetchCurrent: () async throws -> (availableInNew: Bool?, territories: [String])?,
   inherited: (() async throws -> [String]?)? = nil,
+  offSaleNote: (() async throws -> String?)? = nil,
+  client: ASCClient,
   post: (_ availableInNew: Bool, _ territories: [String]) async throws -> Void
 ) async throws {
   if removeFromSale && remove != nil {
@@ -74,8 +77,11 @@ func runProductAvailability(
   }
 
   // Edit mode — compute the new territory list
-  var addCodes = Set(add?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
-  var removeCodes = Set(remove?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? [])
+  func codes(_ list: String?) -> Set<String> {
+    Set((list ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty })
+  }
+  var addCodes = codes(add)
+  var removeCodes = codes(remove)
   let addsAll = addCodes.contains("ALL")
   let removesAll = removeCodes.contains("ALL")
   if (addsAll && addCodes.count > 1) || (removesAll && (removeCodes.count > 1 || !addCodes.isEmpty)) || (addsAll && !removeCodes.isEmpty) {
@@ -85,6 +91,15 @@ func runProductAvailability(
   let overlap = addCodes.intersection(removeCodes)
   if !overlap.isEmpty {
     throw ValidationError("Territory codes in both --add and --remove: \(overlap.sorted().joined(separator: ", "))")
+  }
+
+  // A mistyped code would otherwise leave its territory as it is without a word.
+  let named = addCodes.union(removeCodes).subtracting(["ALL"])
+  if !named.isEmpty {
+    let unknown = named.subtracting(try await AppPricing.currencies(client: client).keys)
+    guard unknown.isEmpty else {
+      throw ValidationError("Unknown territory codes: \(unknown.sorted().joined(separator: ", "))")
+    }
   }
 
   if addsAll {
@@ -123,6 +138,12 @@ func runProductAvailability(
     throw ValidationError("This would leave no available territories. Use --remove all to take \(productID) off sale.")
   }
 
+  // Without availability and nothing to follow (the monthly plan), an empty list would make one
+  // that can't be deleted again.
+  if finalList.isEmpty && !hasAvailability && inherited == nil {
+    throw ValidationError("\(productID) isn't offered. List its territories with --add.")
+  }
+
   // Summary
   print("Product ID: \(productID)")
   print("Available in new territories: \(effectiveAvailableInNew ? "Yes" : "No")")
@@ -152,6 +173,8 @@ func runProductAvailability(
         + "--add \(isAppList ? "all" : currentTerritories.sorted().joined(separator: ",")) --available-in-new-territories \(inNew)"
     }
     print(yellow("This takes \(productID) off sale.") + hint)
+    // Only a remark: a read that fails doesn't stop the change.
+    if let note = try? await offSaleNote?() { print(yellow("Note:") + " \(note)") }
   }
   print()
 

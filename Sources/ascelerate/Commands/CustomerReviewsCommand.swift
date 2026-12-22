@@ -91,7 +91,7 @@ struct CustomerReviewsCommand: AsyncParsableCommand {
     @Flag(name: .long, help: "Only reviews without a published response.")
     var unanswered = false
 
-    @Option(name: .long, help: "Maximum number of reviews to show (default: 50, max: 200).")
+    @Option(name: .long, help: "Maximum number of reviews to show (default: 50).")
     var limit: Int = 50
 
     func validate() throws { try checkLimit(limit) }
@@ -117,11 +117,11 @@ struct CustomerReviewsCommand: AsyncParsableCommand {
         throw ValidationError("--rating must be between 1 and 5.")
       }
 
-      let page = try await CustomerReviews.page(
+      let entries = try await CustomerReviews.list(
         appID: app.id,
         filter: .init(rating: rating, territory: territory?.uppercased(), hasResponse: unanswered ? false : nil),
-        sort: sortValue, limit: limit, client: client)
-      let entries = page.reviews.map(ReviewEntry.init)
+        sort: sortValue, limit: limit, client: client
+      ).map(ReviewEntry.init)
 
       if jsonOption.json {
         try printJSON(entries)

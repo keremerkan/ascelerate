@@ -196,18 +196,33 @@ struct NominationsCommand: AsyncParsableCommand {
       for app in apps { appIDs.append(try await findApp(bundleID: app, client: client).id) }
       let territories = NominationsCommand.list(territories)?.map { $0.uppercased() }
 
-      print("\(submit ? "Submitting" : "Saving a draft of") the \(formatState(type.rawValue).lowercased()) nomination '\(fields.name ?? "")' for \(apps.joined(separator: ", ")), publishing \(fields.publishStart ?? "").")
+      print("\(submit ? "Submitting" : "Saving a draft of") the \(formatState(type.rawValue).lowercased()) nomination '\(fields.name ?? "")' for \(apps.joined(separator: ", ")).")
+      func line(_ label: String, _ value: String?) { if let value, !value.isEmpty { print("  \(label): \(value)") } }
+      func joined(_ list: [String]?) -> String? { list?.joined(separator: ", ") }
+      let locales = try NominationsCommand.locales(fields.locales)
+      let materials = NominationsCommand.list(fields.materials)
+      line("Description", fields.description)
+      line("Publish start", formatDate(start))
+      line("Publish end", end.map { formatDate($0) })
+      line("Devices", joined(devices))
+      line("Languages", joined(locales))
+      line("Territories", joined(territories))
+      if territories?.isEmpty == false { line("Launch in select markets first", "Yes") }
+      if preOrder { line("Pre-order", "Yes") }
+      line("Notes", fields.notes)
+      line("Materials", joined(materials))
+      print()
       guard confirm("\(submit ? "Submit" : "Create") it? [y/N] ") else {
         print(yellow("Cancelled."))
         return
       }
       let created = try await Nominations.create(
         name: fields.name ?? "", type: type.rawValue, description: fields.description ?? "", publishStartDate: start,
-        publishEndDate: end, appIDs: appIDs, deviceFamilies: devices, locales: try NominationsCommand.locales(fields.locales),
+        publishEndDate: end, appIDs: appIDs, deviceFamilies: devices, locales: locales,
         // The checkbox follows the list (Kerem, 2026-11-26): on with territories, off without.
         territories: territories, launchInSelectMarketsFirst: territories.map { !$0.isEmpty },
         preOrderEnabled: preOrder ? true : nil, notes: fields.notes,
-        supplementalMaterials: NominationsCommand.list(fields.materials), submit: submit, client: client)
+        supplementalMaterials: materials, submit: submit, client: client)
       print(green(submit ? "Submitted" : "Created") + " nomination \(created.id)" + (submit ? "." : " (draft; submit it with 'ascelerate nominations submit \(created.id)')."))
     }
   }

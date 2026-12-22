@@ -42,10 +42,7 @@ extension SubCommand {
     }
 
     static func parseDate(_ text: String, name: String) throws -> String {
-      guard (try? Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash).parse(text)) != nil else {
-        throw ValidationError("--\(name) takes a date like 2026-12-01.")
-      }
-      return text
+      try day(text, option: "--\(name)")
     }
 
     static func eligibility(_ offer: Subscriptions.WinBackOffer) -> String {

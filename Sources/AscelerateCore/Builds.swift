@@ -535,7 +535,9 @@ public enum Builds {
           default: throw ProcessingError.ended(number: build.number ?? "?", state: state)
         }
       } else {
-        if let number, let reasons = try await rejectedUpload(appID: appID, number: number, platform: platform, client: client) {
+        if let number, let reasons = try await rejectedUpload(
+          appID: appID, number: number, platform: platform, version: version, client: client)
+        {
           throw ProcessingError.rejected(number: number, reasons: reasons)
         }
         report(.notFound(elapsed: elapsed))
@@ -569,9 +571,10 @@ public enum Builds {
   /// Apple's reasons when the newest upload of build `number` that got its file failed: an upload
   /// ends once App Store Connect has the file, and a file it then refuses never becomes a build.
   private static func rejectedUpload(
-    appID: String, number: String, platform: Platform?, client: ASCClient
+    appID: String, number: String, platform: Platform?, version: String?, client: ASCClient
   ) async throws -> [String]? {
-    let uploads = try await BuildUploadRecords.list(appID: appID, build: number, platform: platform?.rawValue, client: client)
+    let uploads = try await BuildUploadRecords.list(
+      appID: appID, version: version, build: number, platform: platform?.rawValue, client: client)
     guard let latest = uploads.first(where: { $0.state != "AWAITING_UPLOAD" }), latest.state == "FAILED" else { return nil }
     return (latest.errors ?? []).map(\.text)
   }

@@ -3600,6 +3600,9 @@ func awaitBuildProcessing(
           endWaitingLine()
           print("Build \(build.number ?? "?"): still processing...")
       }
+    } failed: { error in
+      endWaitingLine()
+      print("Couldn't reach App Store Connect, trying again in \(interval)s: \(describeError(error))")
     }
     endWaitingLine()
     print("Build \(build.number ?? "?") is ready (VALID).")

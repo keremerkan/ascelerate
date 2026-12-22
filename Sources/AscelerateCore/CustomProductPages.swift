@@ -16,7 +16,8 @@ public enum CustomProductPages {
     public let visible: Bool
     public let versions: [Version]
 
-    /// The version App Store Connect shows and edits: the one being prepared, else one not replaced.
+    /// The version App Store Connect shows and edits: the one being prepared, else the newest not
+    /// replaced.
     public var currentVersion: Version? {
       CustomProductPages.current(versions)
     }
@@ -192,11 +193,18 @@ public enum CustomProductPages {
     }.flatMap(\.data).map(version)
   }
 
-  /// The version being prepared, else the first one not replaced, else the first.
+  /// The version being prepared, else the newest (highest number) not replaced, else the first. A
+  /// version in review or rejected comes before the approved one it would replace, whatever order
+  /// Apple lists them in.
   public static func current(_ versions: [Version]) -> Version? {
     versions.first { $0.state == "PREPARE_FOR_SUBMISSION" }
-      ?? versions.first { $0.state != "REPLACED_WITH_NEW_VERSION" }
+      ?? versions.filter { $0.state != "REPLACED_WITH_NEW_VERSION" }.max { number($0) < number($1) }
       ?? versions.first
+  }
+
+  /// A version's number, below every real one when it has none.
+  private static func number(_ version: Version) -> Int {
+    version.version.flatMap { Int($0) } ?? -1
   }
 
   /// The version whose text and media can change: being prepared, else rejected; nil when the page

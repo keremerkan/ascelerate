@@ -245,7 +245,9 @@ public enum Profiles {
       ),
       _type: "profiles"
     ))
-    return Profile(try await client.profilesCreateInstance(body: .json(request)).created.body.json.data, bundleIdentifier: nil)
+    return Profile(
+      try await client.profilesCreateInstance(body: .json(request)).created.body.json.data, bundleIdentifier: nil,
+      bundleIDResourceID: bundleIDResourceID)
   }
 
   public static func delete(id: String, client: ASCClient) async throws {
@@ -321,12 +323,14 @@ public enum Profiles {
 }
 
 extension Profiles.Profile {
-  init(_ profile: Components.Schemas.Profile, bundleIdentifier: String?) {
+  /// `bundleIDResourceID` is the one to take when Apple's answer doesn't name the bundle ID.
+  init(_ profile: Components.Schemas.Profile, bundleIdentifier: String?, bundleIDResourceID: String? = nil) {
     let attributes = profile.attributes
     self.init(
       id: profile.id, name: attributes?.name ?? "", type: attributes?.profileType, state: attributes?.profileState,
       platform: attributes?.platform, uuid: attributes?.uuid, createdDate: attributes?.createdDate,
       expirationDate: attributes?.expirationDate, content: attributes?.profileContent.flatMap { Data(base64Encoded: $0) },
-      bundleIDResourceID: profile.relationships?.bundleId?.data?.id, bundleIdentifier: bundleIdentifier, deviceIDs: nil)
+      bundleIDResourceID: profile.relationships?.bundleId?.data?.id ?? bundleIDResourceID,
+      bundleIdentifier: bundleIdentifier, deviceIDs: nil)
   }
 }

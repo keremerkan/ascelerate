@@ -514,14 +514,18 @@ public enum Builds {
   /// Polls until the latest build (by `number` and `platform` when given) is processed, every
   /// `interval` seconds for up to `timeout` minutes. Returns it once VALID; throws when it ends in
   /// another state, when App Store Connect rejected the uploaded file (no build appears then) or
-  /// when the time runs out.
+  /// when the time runs out. A dropped connection or a server error doesn't end the wait: the next
+  /// poll asks again (see `poll`), and `failed` gets the error.
   public static func waitForProcessing(
     appID: String, number: String?, platform: Platform? = nil, version: String? = nil, interval: Int = 30, timeout: Int = 30,
-    client: ASCClient, report: (ProcessingUpdate) -> Void = { _ in }
+    client: ASCClient, report: (ProcessingUpdate) -> Void = { _ in }, failed: (any Error) -> Void = { _ in }
   ) async throws -> Build {
     let deadline = Date().addingTimeInterval(Double(timeout * 60))
     var elapsed = 0
-    while Date() < deadline {
+    return try await poll(
+      every: .seconds(interval), until: deadline, timeout: ProcessingError.timedOut(minutes: timeout), failed: failed
+    ) {
+      elapsed += interval
       if let build = try await list(appID: appID, platform: platform, version: version, number: number, limit: 1, client: client).first,
         let state = build.processingState
       {
@@ -534,12 +538,32 @@ public enum Builds {
         if let number, let reasons = try await rejectedUpload(appID: appID, number: number, platform: platform, client: client) {
           throw ProcessingError.rejected(number: number, reasons: reasons)
         }
-        elapsed += interval
         report(.notFound(elapsed: elapsed))
       }
-      try await Task.sleep(for: .seconds(interval))
+      return nil
     }
-    throw ProcessingError.timedOut(minutes: timeout)
+  }
+
+  /// Runs `look` every `interval` until it returns a value. A look that fails with a transient
+  /// error (`isTransientError`) says nothing either way, so `failed` gets the error and the next
+  /// look follows as usual; any other error ends the polling at once, as does cancelling the
+  /// task. After `deadline` it throws the last look's error if that one failed, else `timeout`.
+  static func poll<T>(
+    every interval: Duration, until deadline: Date, timeout: any Error, failed: (any Error) -> Void = { _ in },
+    _ look: () async throws -> T?
+  ) async throws -> T {
+    var failure: (any Error)?
+    while Date() < deadline {
+      do {
+        if let found = try await look() { return found }
+        failure = nil
+      } catch where isTransientError(error) {
+        failure = error
+        failed(error)
+      }
+      try await Task.sleep(for: interval)
+    }
+    throw failure ?? timeout
   }
 
   /// Apple's reasons when the newest upload of build `number` that got its file failed: an upload

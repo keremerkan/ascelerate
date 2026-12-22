@@ -1,3 +1,4 @@
+import ASCKit
 import Foundation
 import Testing
 @testable import AscelerateCore
@@ -74,5 +75,21 @@ import Testing
       now: now)
     #expect(contents.devices == nil)
     #expect(contents.certificates.isEmpty)
+  }
+}
+
+/// A created profile knows its bundle ID even when Apple's answer doesn't name it, so it can be
+/// reissued.
+@Suite struct CreatedProfileTests {
+  private func answer(bundleID: String?) -> Components.Schemas.Profile {
+    .init(id: "p", relationships: bundleID.map { .init(bundleId: .init(data: .init(id: $0, _type: "bundleIds"))) }, _type: "profiles")
+  }
+
+  @Test func theBundleIDSentFillsAMissingOne() {
+    #expect(Profiles.Profile(answer(bundleID: nil), bundleIdentifier: nil, bundleIDResourceID: "sent").bundleIDResourceID == "sent")
+  }
+
+  @Test func theAnswersBundleIDComesFirst() {
+    #expect(Profiles.Profile(answer(bundleID: "read"), bundleIdentifier: nil, bundleIDResourceID: "sent").bundleIDResourceID == "read")
   }
 }

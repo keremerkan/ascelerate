@@ -20,11 +20,15 @@ public enum Devices {
 
   public enum LookupError: LocalizedError {
     case notFound(String)
+    /// Several devices have exactly this name.
+    case ambiguous(String, [Device])
     case unknown(kind: String, value: String)
 
     public var errorDescription: String? {
       switch self {
         case .notFound(let identifier): "No device found matching '\(identifier)'. Use UDID or exact device name."
+        case .ambiguous(let name, let devices):
+          "\(devices.count) devices are named '\(name)'; use a UDID: \(devices.map { "\($0.udid) (\($0.model ?? $0.deviceClass ?? "?"))" }.joined(separator: ", "))."
         case .unknown(let kind, let value): "Unknown \(kind) '\(value)'."
       }
     }
@@ -62,16 +66,17 @@ public enum Devices {
   /// A device by UDID, else by exact name (or the only partial match): Apple's name filter can
   /// match partially.
   /// With `exact`, only a device of exactly that UDID (any case) or name (what a write should act
-  /// on); otherwise also the first UDID match and the only device whose name contains it.
+  /// on), and a name several devices have is refused; otherwise also the first UDID match, the
+  /// first of several with that name, and the only device whose name contains it.
   public static func find(nameOrUDID: String, exact: Bool = false, client: ASCClient) async throws -> Device {
     let byUDID = try await client.devicesGetCollection(query: .init(filterUdid: [nameOrUDID], limit: exact ? 200 : 1)).ok.body.json.data
     if let device = exact ? byUDID.first(where: { $0.attributes?.udid?.lowercased() == nameOrUDID.lowercased() }) : byUDID.first {
       return Device(device)
     }
     let byName = try await client.devicesGetCollection(query: .init(filterName: [nameOrUDID], limit: 200)).ok.body.json.data
-    if let device = byName.first(where: { $0.attributes?.name == nameOrUDID }) {
-      return Device(device)
-    }
+    let named = byName.filter { $0.attributes?.name == nameOrUDID }.map(Device.init)
+    if exact, named.count > 1 { throw LookupError.ambiguous(nameOrUDID, named) }
+    if let device = named.first { return device }
     if !exact, byName.count == 1 {
       return Device(byName[0])
     }

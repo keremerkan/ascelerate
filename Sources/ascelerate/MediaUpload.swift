@@ -88,8 +88,7 @@ func scanMediaFolder(at path: String) throws -> MediaUploadPlan {
         let filePath = (displayTypePath as NSString).appendingPathComponent(fileName)
         let ext = (fileName as NSString).pathExtension.lowercased()
 
-        let attrs = try fm.attributesOfItem(atPath: filePath)
-        let fileSize = (attrs[.size] as? Int) ?? 0
+        let fileSize = try MediaFile.size(atPath: filePath)
 
         if imageExtensions.contains(ext) {
           screenshots.append(
@@ -1091,7 +1090,14 @@ extension AppsCommand {
 
       @OptionGroup var platformOption: PlatformOption
 
+      @Flag(name: .long, help: "Delete the folder's other files once everything is downloaded (listed and confirmed first).")
+      var clean = false
+
+      @Flag(name: .shortAndLong, help: "Skip confirmation prompts. A folder that already holds files is merged into, unless --clean.")
+      var yes = false
+
       func run() async throws {
+        if yes { autoConfirm = true }
         let client = try ClientFactory.makeClient()
         let app = try await findApp(bundleID: bundleID, client: client)
         let appVersion = try await findVersion(
@@ -1104,8 +1110,6 @@ extension AppsCommand {
         print("State:   \(versionState)")
         print()
 
-        let outputFolder = expandPath(
-          try confirmOutputPath(folder ?? "\(bundleID)-media", isDirectory: true))
         let fm = FileManager.default
 
         var screenshotCount = 0
@@ -1114,6 +1118,17 @@ extension AppsCommand {
 
         let wanted = self.locale.map { Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }) }
         let plan = try await MediaDownload.plan(versionID: appVersion.id, locales: wanted, client: client)
+        let planned = plan.flatMap { locale, sets in sets.flatMap { set in set.files.map { "\(locale)/\(set.folder)/\($0.fileName)" } } }
+        // With nothing to download, a folder isn't touched or asked about.
+        var target: (folder: MediaDownloadFolder, clean: Bool)?
+        if !planned.isEmpty {
+          target = try MediaDownloadFolder.settle(path: folder ?? "\(bundleID)-media", planned: planned, clean: clean)
+          guard target != nil else {
+            cancelled()
+            return
+          }
+        }
+        let outputFolder = target?.folder.path ?? ""
         for (locale, sets) in plan {
           for set in sets {
             if set.skippedVideos > 0 {
@@ -1148,12 +1163,17 @@ extension AppsCommand {
         } else if total == 0 {
           print("No media found for this version.")
         } else if failureCount == 0 {
+          if let target, target.clean, !target.folder.others.isEmpty {
+            try target.folder.removeOthers()
+            print("Deleted \(target.folder.others.count) other file\(target.folder.others.count == 1 ? "" : "s").")
+          }
           print(
             "Downloaded \(screenshotCount) screenshot\(screenshotCount == 1 ? "" : "s") and \(previewCount) preview\(previewCount == 1 ? "" : "s") to \(outputFolder)"
           )
         } else {
           print(
             "Done. \(total) succeeded, \(failureCount) failed. Output: \(outputFolder)")
+          if target?.clean == true { print("The folder's other files were not deleted: not everything was downloaded.") }
           throw ExitCode.failure
         }
       }
@@ -1269,12 +1289,14 @@ extension AppsCommand {
         var matchedRetries: [(MediaItemStatus, String)] = []  // (item, localFilePath)
         var unmatchedCount = 0
 
+        let namesBySet = Dictionary(grouping: items.filter { !$0.isPlacement }, by: \.setID)
+          .mapValues { $0.sorted { $0.position < $1.position }.map(\.fileName) }
         for item in stuckItems {
-          let prefix = item.isScreenshot ? "screenshot" : "preview"
-          let key = "\(item.locale.lowercased())/\(item.displayTypeName)/\(prefix)/\(item.position)"
-          if let localPath = fileIndex[key] {
-            matchedRetries.append((item, localPath))
+          let files = fileIndex["\(item.locale.lowercased())/\(item.displayTypeName)/\(item.isScreenshot ? "screenshot" : "preview")"] ?? []
+          if let index = matchingFile(forItemAt: item.position - 1, in: namesBySet[item.setID] ?? [], files: files.map(\.fileName)) {
+            matchedRetries.append((item, files[index].path))
           } else {
+            print("[\(localeName(item.locale))] \(item.displayTypeName) #\(item.position) (\(item.fileName)): no local file is clearly this one.")
             unmatchedCount += 1
           }
         }
@@ -1302,16 +1324,16 @@ extension AppsCommand {
         // Track each set's current ID order across retries — when a set has more
         // than one stuck item, later reorders must reference the replacement IDs
         // from earlier retries, not the deleted originals in the initial snapshot.
-        var orderBySet: [String: [String]] = [:]
-        func reorderedIDs(for item: MediaItemStatus, replacingWith newID: String) -> [String] {
+        // An item deleted and not uploaded again leaves its place empty (nil), so its ID isn't sent.
+        var orderBySet: [String: [String?]] = [:]
+        func setPlace(of item: MediaItemStatus, to id: String?) {
           var order = orderBySet[item.setID] ?? item.allIDsInSet
-          if let idx = order.firstIndex(of: item.mediaID) {
-            order[idx] = newID
-          } else {
-            order.append(newID)
-          }
+          order[item.position - 1] = id
           orderBySet[item.setID] = order
-          return order
+        }
+        func reorderedIDs(for item: MediaItemStatus, replacingWith newID: String) -> [String] {
+          setPlace(of: item, to: newID)
+          return (orderBySet[item.setID] ?? []).compactMap(\.self)
         }
 
         for (item, localPath) in matchedRetries {
@@ -1327,6 +1349,7 @@ extension AppsCommand {
             } else {
               try await ClassicMedia.deletePreview(item.mediaID, client: ascClient)
             }
+            setPlace(of: item, to: nil)
 
             // Upload replacement
             print("Uploading... ", terminator: "")
@@ -2115,23 +2138,38 @@ private func placementSetsDifferingFromFolder(_ items: [MediaItemStatus], plan: 
   return sets
 }
 
-/// Builds a lookup from "locale/displayType/screenshot|preview/position" to local file path.
-private func buildLocalFileIndex(from plan: MediaUploadPlan) -> [String: String] {
-  var index: [String: String] = [:]
-
+/// Builds a lookup from "locale/displayType/screenshot|preview" to the set's local files, in order.
+private func buildLocalFileIndex(from plan: MediaUploadPlan) -> [String: [MediaFile]] {
+  var index: [String: [MediaFile]] = [:]
   for localeMedia in plan.locales {
     for dt in localeMedia.displayTypes {
       // Locale lowercased so a local `pt-br/` folder still matches ASC's `pt-BR`.
-      for (i, file) in dt.screenshots.enumerated() {
-        index["\(localeMedia.locale.lowercased())/\(dt.folderName)/screenshot/\(i + 1)"] = file.path
-      }
-      for (i, file) in dt.previews.enumerated() {
-        index["\(localeMedia.locale.lowercased())/\(dt.folderName)/preview/\(i + 1)"] = file.path
-      }
+      let key = "\(localeMedia.locale.lowercased())/\(dt.folderName)"
+      index["\(key)/screenshot"] = dt.screenshots
+      index["\(key)/preview"] = dt.previews
     }
   }
-
   return index
+}
+
+/// Which local file is the set's item at `position` (from 0), or nil when it isn't clear. By name
+/// first: the item's own, or the one `media download` saves it under (`02_name.png`). By position
+/// only when the set and the folder hold the same number of files, and the file there isn't
+/// another item of the set by name.
+func matchingFile(forItemAt position: Int, in set: [String], files: [String]) -> Int? {
+  guard set.indices.contains(position) else { return nil }
+  func named(_ name: String) -> [Int] {
+    let exact = files.indices.filter { files[$0].lowercased() == name.lowercased() }
+    guard exact.isEmpty else { return exact }
+    return files.indices.filter { files[$0].replacing(/^\d+_/, with: "").lowercased() == name.lowercased() }
+  }
+  let matches = named(set[position])
+  if matches.count == 1 { return matches[0] }
+  // Several items or files of one name are told apart by position, as nothing else can.
+  guard files.count == set.count else { return nil }
+  if !matches.isEmpty { return matches.contains(position) ? position : nil }
+  let isAnother = set.indices.contains { $0 != position && named(set[$0]).contains(position) }
+  return isAnother ? nil : position
 }
 
 /// Deletes the library assets of the items a sync removed, when nothing else uses them. A failure
@@ -2141,6 +2179,6 @@ func cleanUpLibrary(_ assets: [AssetLibrary.Asset], _ noun: String, client: ASCC
   do {
     printDeletedLibraryAssets(try await AssetLibrary.deleteIfUnused(assets, client: client), noun)
   } catch {
-    print("    " + yellow("Note:") + " the unused library \(noun == "preview" ? "videos" : "images") weren't cleaned up (\(describeError(error))); 'ascelerate apps media library --delete-unused' removes them later.")
+    print("    " + AssetLibrary.cleanUpFailureNote("the unused library \(noun == "preview" ? "videos" : "images") weren't", error))
   }
 }

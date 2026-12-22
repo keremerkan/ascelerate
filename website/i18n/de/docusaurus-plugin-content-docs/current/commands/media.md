@@ -11,11 +11,14 @@ title: Screenshots & Vorschauen
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean
 ```
 
 Wird standardmäßig nach `<bundle-id>-media/` heruntergeladen und verwendet die gleiche Ordnerstruktur, die auch für den Upload erwartet wird.
 
 `--locale` beschränkt den Download auf die angegebenen Locales (z. B. `--locale en-US,tr`). Auch iPhone-Duo-Screenshots sowie Header- und Suchergebnisbilder werden gespeichert.
+
+Enthält der Ordner bereits Dateien, fragt der Befehl zuerst nach: zusammenführen (Dateien, die nicht zum Download gehören, bleiben), den Ordner bereinigen, einen anderen Ordner verwenden oder abbrechen. Das Bereinigen (`--clean`) löscht diese anderen Dateien, nachdem sie aufgelistet und bestätigt wurden, und erst, wenn alles heruntergeladen ist. Mit `--yes` führt der Befehl zusammen und bereinigt nur mit `--clean`. Der Benutzerordner, der aktuelle Ordner und Git-Repositorys werden nie bereinigt.
 
 ## Hochladen
 
@@ -171,7 +174,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Ohne Ordner-Argument zeigt der Befehl einen reinen Statusbericht an. Sets, in denen alle Elemente abgeschlossen sind, werden als kompakte Einzeiler angezeigt; Sets mit blockierten Elementen werden erweitert, um jede Datei und ihren Status anzuzeigen. Mit einem Ordner-Argument wird angeboten, blockierte Elemente erneut zu versuchen, indem sie gelöscht und aus den passenden lokalen Dateien erneut hochgeladen werden, wobei die ursprüngliche Reihenfolge beibehalten wird.
+Ohne Ordner-Argument zeigt der Befehl einen reinen Statusbericht an. Sets, in denen alle Elemente abgeschlossen sind, werden als kompakte Einzeiler angezeigt; Sets mit blockierten Elementen werden erweitert, um jede Datei und ihren Status anzuzeigen. Mit einem Ordner-Argument wird angeboten, blockierte Elemente erneut zu versuchen, indem sie gelöscht und aus den passenden lokalen Dateien erneut hochgeladen werden, wobei die ursprüngliche Reihenfolge beibehalten wird. Die Datei eines blockierten Elements ist die mit seinem Namen (oder dem Namen, den `media download` vergeben hat) oder die an seiner Position, wenn Set und Ordner gleich viele Dateien enthalten. Ein Element ohne eindeutige Zuordnung wird genannt und bleibt unverändert.
 
 Ein Screenshot gilt auch dann als blockiert, wenn er als abgeschlossen erscheint, seine Platzierung in der Asset-Bibliothek aber noch verarbeitet wird. App Review lehnt eine Version in diesem Zustand ab („Asset is being processed“), und ein erneuter Versuch mit dem Ordner lädt diesen Screenshot neu hoch.
 

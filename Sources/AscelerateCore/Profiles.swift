@@ -41,12 +41,16 @@ public enum Profiles {
 
   public enum LookupError: LocalizedError {
     case notFound(String)
+    /// Several profiles have exactly this name.
+    case ambiguous(String, [Profile])
     case unknown(kind: String, value: String)
 
     public var errorDescription: String? {
       switch self {
         case .notFound(let name):
           "No provisioning profile found matching '\(name)'.\nInfo: Expired profiles are not visible to the API — delete them from the Apple Developer website first, then recreate."
+        case .ambiguous(let name, let profiles):
+          "\(profiles.count) profiles are named '\(name)': \(profiles.map { "\($0.type.map { formatState($0) } ?? "?") (\($0.state.map { formatState($0) } ?? "?"), \($0.id))" }.joined(separator: ", "))."
         case .unknown(let kind, let value): "Unknown \(kind) '\(value)'."
       }
     }
@@ -59,7 +63,8 @@ public enum Profiles {
     case noBundleID
     case devicesUnreadable(any Error)
     case deleteFailed(any Error)
-    /// The old profile was deleted, but the new one couldn't be created.
+    /// The old profile was deleted, but the new one couldn't be created. Also when the delete's
+    /// answer was lost and whether the profile is gone can't be read.
     case createFailed(any Error, deviceUDIDs: [String])
 
     public var errorDescription: String? {
@@ -198,12 +203,13 @@ public enum Profiles {
 
   /// A profile by exact name (or the only partial match): Apple's name filter can match partially.
   /// With `exact`, only a profile of exactly that name (what a delete should act on); otherwise
-  /// also the only one whose name contains it (Apple's name filter matches parts).
+  /// also the only one whose name contains it (Apple's name filter matches parts). Several
+  /// profiles of exactly that name are refused with `exact`; else the first counts.
   public static func find(name: String, exact: Bool = false, client: ASCClient) async throws -> Profile {
     let profiles = try await client.profilesGetCollection(query: .init(filterName: [name], limit: 200)).ok.body.json.data
-    if let profile = profiles.first(where: { $0.attributes?.name == name }) {
-      return Profile(profile, bundleIdentifier: nil)
-    }
+    let named = profiles.filter { $0.attributes?.name == name }.map { Profile($0, bundleIdentifier: nil) }
+    if exact, named.count > 1 { throw LookupError.ambiguous(name, named) }
+    if let profile = named.first { return profile }
     if !exact, profiles.count == 1 {
       return Profile(profiles[0], bundleIdentifier: nil)
     }
@@ -250,6 +256,16 @@ public enum Profiles {
       bundleIDResourceID: bundleIDResourceID)
   }
 
+  /// Whether the profile is still there.
+  private static func exists(id: String, client: ASCClient) async throws -> Bool {
+    do {
+      _ = try await withTransientRetry { try await client.profilesGetInstance(path: .init(id: id)).ok }
+      return true
+    } catch where ASCError.isNotFound(error) {
+      return false
+    }
+  }
+
   public static func delete(id: String, client: ASCClient) async throws {
     _ = try await client.profilesDeleteInstance(path: .init(id: id)).noContent
   }
@@ -283,6 +299,15 @@ public enum Profiles {
     }
     do {
       try await delete(id: profile.id, client: client)
+    } catch where isTransientError(error) {
+      // The delete may have gone through before the connection failed.
+      do {
+        if try await exists(id: profile.id, client: client) { throw ReissueError.deleteFailed(error) }
+      } catch let failure as ReissueError {
+        throw failure
+      } catch {
+        throw .createFailed(error, deviceUDIDs: udids)
+      }
     } catch {
       throw .deleteFailed(error)
     }

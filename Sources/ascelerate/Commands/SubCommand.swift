@@ -178,18 +178,24 @@ struct SubCommand: AsyncParsableCommand {
   /// Sorts proposed prices against the territories' planned ones. A territory takes one planned
   /// price (a second is refused with 409, seen 2026-11-25): with a start date, a territory whose
   /// planned price is this one already is skipped (a re-run after a partial failure), and one with
-  /// another planned price is refused before anything is sent. Without a start date the price
+  /// another planned price (or this one with volume tiers, which a plain price doesn't have) is
+  /// refused before anything is sent. Without a start date the price
   /// applies now, and Apple removes the territory's planned price (seen 2026-11-25): those are
   /// returned for the confirmation to list.
   static func sortPlanned(
     _ entries: [(territoryID: String, pricePointID: String, newPrice: String?)], prices: Subscriptions.Prices,
-    startDate: String?, bundleID: String, productID: String
-  ) throws -> (entries: [(territoryID: String, pricePointID: String, newPrice: String?)], alreadyPlanned: Int, dropped: [Subscriptions.Price]) {
+    startDate: String?, bundleID: String, productID: String, subID: String, client: ASCClient
+  ) async throws -> (entries: [(territoryID: String, pricePointID: String, newPrice: String?)], alreadyPlanned: Int, dropped: [Subscriptions.Price]) {
     let planned = Dictionary(grouping: prices.planned, by: \.territoryID)
     let wanted = Swift.Set(entries.map(\.territoryID))
     guard let startDate else {
       return (entries, 0, prices.planned.filter { wanted.contains($0.territoryID) })
     }
+    func isSame(_ price: Subscriptions.Price, _ entry: (territoryID: String, pricePointID: String, newPrice: String?)) -> Bool {
+      price.pricePointID == entry.pricePointID && price.startDate == startDate
+    }
+    let tiers = entries.contains(where: { entry in planned[entry.territoryID]?.contains { isSame($0, entry) } ?? false })
+      ? try await Subscriptions.volumeTiers(subscriptionID: subID, client: client) : [:]
     var kept: [(territoryID: String, pricePointID: String, newPrice: String?)] = []
     var already = 0
     var blocked: [String] = []
@@ -198,7 +204,7 @@ struct SubCommand: AsyncParsableCommand {
         kept.append(entry)
         continue
       }
-      if existing.contains(where: { $0.pricePointID == entry.pricePointID && $0.startDate == startDate }) {
+      if existing.contains(where: { isSame($0, entry) && (tiers[$0.id] ?? []).isEmpty }) {
         already += 1
       } else {
         blocked.append(entry.territoryID)
@@ -207,7 +213,7 @@ struct SubCommand: AsyncParsableCommand {
     guard blocked.isEmpty else {
       let list = blocked.sorted()
       throw ValidationError(
-        "\(list.count) territor\(list.count == 1 ? "y has" : "ies have") another planned price, and a territory takes one at a time: \(list.prefix(10).joined(separator: ", "))\(list.count > 10 ? ", …" : ""). Remove it first with 'sub pricing cancel \(bundleID) \(productID) --territories \(list.joined(separator: ","))'.")
+        "\(list.count) territor\(list.count == 1 ? "y has" : "ies have") another planned price (or this one with volume tiers), and a territory takes one at a time: \(list.prefix(10).joined(separator: ", "))\(list.count > 10 ? ", …" : ""). Remove it first with 'sub pricing cancel \(bundleID) \(productID) --territories \(list.joined(separator: ","))'.")
     }
     return (kept, already, [])
   }
@@ -1732,9 +1738,9 @@ struct SubCommand: AsyncParsableCommand {
         // The territory's price today (a preserved one included) and its planned one, if any.
         let prices = try await Subscriptions.prices(subscriptionID: sub.id, client: client)
         let currentPriceStr = SubCommand.currentByTerritory(prices)[territoryID]
-        let planned = try SubCommand.sortPlanned(
+        let planned = try await SubCommand.sortPlanned(
           [(territoryID, point.id, point.customerPrice)], prices: prices, startDate: startDate,
-          bundleID: bundleID, productID: productID)
+          bundleID: bundleID, productID: productID, subID: sub.id, client: client)
         if planned.alreadyPlanned > 0 {
           print()
           print("\(territoryID) already has \(point.customerPrice) \(currency ?? "") planned from \(startDate ?? "?"). Nothing to do.")
@@ -1840,8 +1846,9 @@ struct SubCommand: AsyncParsableCommand {
           let territoryID = point.territoryID
           return (territoryID, point.id, point.customerPrice)
         }
-        let planned = try SubCommand.sortPlanned(
-          allEntries, prices: prices, startDate: startDate, bundleID: bundleID, productID: productID)
+        let planned = try await SubCommand.sortPlanned(
+          allEntries, prices: prices, startDate: startDate, bundleID: bundleID, productID: productID,
+          subID: sub.id, client: client)
         let targets = try await SubCommand.previewedPriceChanges(
           planned.entries, currentByTerritory: SubCommand.currentByTerritory(prices), subID: sub.id, startDate: startDate,
           client: client)
@@ -1970,8 +1977,9 @@ struct SubCommand: AsyncParsableCommand {
           .map { (territoryID: $0.key, pricePointID: $0.value.id, newPrice: Optional($0.value.customerPrice)) }
 
         let prices = try await Subscriptions.prices(subscriptionID: sub.id, client: client)
-        let planned = try SubCommand.sortPlanned(
-          entries, prices: prices, startDate: startDate, bundleID: bundleID, productID: productID)
+        let planned = try await SubCommand.sortPlanned(
+          entries, prices: prices, startDate: startDate, bundleID: bundleID, productID: productID,
+          subID: sub.id, client: client)
         let targets = try await SubCommand.previewedPriceChanges(
           planned.entries, currentByTerritory: SubCommand.currentByTerritory(prices), subID: sub.id, startDate: startDate,
           client: client)

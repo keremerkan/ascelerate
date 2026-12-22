@@ -75,6 +75,8 @@ Sans `--to-certs`, chaque profil reçoit tous les certificats qui conviennent à
 
 Les certificats expirés n'entrent jamais dans un profil réémis, avec ou sans `--to-certs`.
 
+Un nom porté par plusieurs profils est refusé par `delete` et `reissue`, qui les listent ; choisissez-en un dans la liste que la commande affiche sans nom.
+
 ## Autres options
 
 Options que les exemples ci-dessus ne montrent pas :

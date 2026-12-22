@@ -416,6 +416,7 @@ Only fields present in the JSON are updated -- omitted fields are left unchanged
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean   # delete the folder's other files afterwards (listed and confirmed first)
 
 # Upload screenshots and preview videos from a folder
 ascelerate apps media upload <bundle-id> media/
@@ -515,7 +516,7 @@ App Store Connect requires **`APP_IPHONE_67`** screenshots for iPhone apps and *
 >
 > `PRODUCT_PAGE_HEADER` and `APP_STORE_SEARCH_RESULTS` folders also go through the asset library, one image per locale each that isn't tied to a device class (the version shows it on iPhone, iPad and iPhone Duo alike), on every platform's versions: the product page header takes a PNG at 3840×1646 or 5244×2950, and the search results image a 3:2 JPG/PNG from 1920×1280 to 3840×2560 or a 5244×2950 PNG. Each slot also takes a video instead (header: 3840×1646; search results: 3:2 in the same size range; 5–30 s at 30 or 60 fps). Uploading replaces the locale's current image or video (the old one is removed after the new one is uploaded). An `APP_IPHONE_DUO` folder can hold app previews too (1920×886 or 886×1920, 15–30 s at 23–30 fps, with audio). Custom product pages take all three through `product-pages media upload --display-type PRODUCT_PAGE_HEADER` (or `APP_STORE_SEARCH_RESULTS`, `APP_IPHONE_DUO`). `media download` saves the library images; App Store Connect gives no download link for library videos.
 >
-> `media download` saves files in this same folder structure (defaults to `<bundle-id>-media/`), so you can download, edit, and re-upload.
+> `media download` saves files in this same folder structure (defaults to `<bundle-id>-media/`), so you can download, edit, and re-upload. A folder that already holds files is asked about first: merge into it (the files that aren't part of the download stay), clean it, use another folder, or cancel. Cleaning (`--clean`) deletes those other files, after listing them and asking, and only once everything has been downloaded. With `--yes` the command merges, and cleans only with `--clean`. The home folder, the current folder and Git repositories are never cleaned.
 
 #### Designing App Store images
 
@@ -548,7 +549,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Without `--folder`, the command shows a read-only status report. Sets where all items are complete show a compact one-liner; sets with stuck items expand to show each file and its state. With `--folder`, it prompts to retry stuck items by deleting them and re-uploading from the matching local files, preserving the original position order.
+Without `--folder`, the command shows a read-only status report. Sets where all items are complete show a compact one-liner; sets with stuck items expand to show each file and its state. With `--folder`, it prompts to retry stuck items by deleting them and re-uploading from the matching local files, preserving the original position order. A stuck item's file is the one with its name (or the name `media download` gave it), or the one at its position when the set and the folder hold equally many files. An item without a clear match is named and left as it is.
 
 A screenshot also counts as stuck when it reads complete but its asset library placement is still processing; App Review refuses a version in that state ("Asset is being processed"), and retrying with the folder uploads it again.
 

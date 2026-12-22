@@ -213,8 +213,17 @@ struct CertsCommand: AsyncParsableCommand {
       do {
         created = try await Certificates.create(type: certType.rawValue, csr: csrContent, client: client)
       } catch {
-        // No certificate was made, so its key is of no use.
-        if let keyPath { try? fm.removeItem(atPath: keyPath) }
+        // Refused (or a dry run): no certificate was made, so its key is of no use. After any
+        // other failure Apple may have made one, and only this key can use it.
+        let refused = ASCError.from(error).map { (400..<500).contains($0.statusCode) } ?? false
+        if let keyPath {
+          if refused || ASCDryRunStop.from(error) != nil {
+            try? fm.removeItem(atPath: keyPath)
+          } else {
+            print(yellow("Apple may have made the certificate even so.") + " Its private key is kept at \(keyPath).")
+            print("Look for a new certificate with 'ascelerate certs list' before trying again; delete the key if there is none.")
+          }
+        }
         throw error
       }
 
@@ -402,21 +411,23 @@ struct CertsCommand: AsyncParsableCommand {
 
       var succeeded = 0
       var failed = 0
+      var notSent = 0
       for cert in certs {
         let label = cert.displayName ?? cert.serialNumber ?? "—"
         do {
           try await Certificates.revoke(id: cert.id, client: client)
           print("  OK   \(label)")
           succeeded += 1
+        } catch where ASCDryRunStop.from(error) != nil {
+          print("  DRY  \(label) — not sent (dry run)")
+          notSent += 1
         } catch {
           print("  FAIL \(label) — \(describeError(error))")
           failed += 1
         }
       }
 
-      print()
-      print("Done. \(succeeded) revoked, \(failed) failed.")
-      if failed > 0 { throw ExitCode.failure }
+      try finishItems("revoked", succeeded: succeeded, failed: failed, notSent: notSent)
     }
   }
 }

@@ -61,6 +61,7 @@ Sources/ascelerate/
   Aliases.swift                       # Alias storage (~/.ascelerate/aliases.json), resolveAlias()
   EventOutput.swift, WorkflowEvent.swift  # --json-events output
   MediaUpload.swift                   # Media management: folder scan, upload, download, verify; UploadProgressLine
+  MediaDownloadFolder.swift           # media download into a folder that has files: merge, clean or another one
   AssetLibrary.swift, LocalizationMedia.swift  # CLI extensions of the core types (validation, upload and place, one-file media)
   ProductAvailability.swift, ProductMedia.swift  # Shared drivers for the iap/sub commands
   BuildUpload.swift                   # builds upload --api
@@ -147,7 +148,7 @@ ascelerate apps review attachment list <bundle-id> [--version X] [--platform X] 
 ascelerate apps review attachment upload <bundle-id> [--version X] [--platform X] <file> [-y]  # Upload an App Review attachment
 ascelerate apps review attachment delete <attachment-id> [-y]               # Delete an App Review attachment
 ascelerate apps media upload <bundle-id> [folder] [--version X] [--platform X] [--replace]  # Upload screenshots/previews (--replace: only new or changed files, then reorder)
-ascelerate apps media download <bundle-id> [--folder X] [--locale X,Y] [--version X] [--platform X]  # Download screenshots/previews (+ library images)
+ascelerate apps media download <bundle-id> [--folder X] [--locale X,Y] [--version X] [--platform X] [--clean] [-y]  # Download screenshots/previews (+ library images); a folder with files: merge, clean or another one (MediaDownloadFolder; -y merges, --clean deletes the others after everything is downloaded)
 ascelerate apps media verify <bundle-id> [--version X] [--platform X] [folder]              # Check media status, retry stuck
 ascelerate apps media prune <bundle-id> [folder] [--version X] [--platform X] [-y]          # Delete server sets with no matching local folder
 ascelerate apps media remove <bundle-id> PRODUCT_PAGE_HEADER|APP_STORE_SEARCH_RESULTS|APP_IPHONE_DUO [--previews] [--locale X,Y] [--version X] [--platform X] [-y]  # Remove asset library images/videos from a version (+ delete them from the library when unused)
@@ -410,7 +411,7 @@ ascelerate xcode-cloud workflows enable|disable|delete <product> <workflow> [-y]
 ascelerate xcode-cloud workflows update <product> <workflow> [--manual-only] [--name X] [--description X] [--clean true|false] [--restrict-editing true|false] [--xcode X] [--macos X] [--branch-changes|--tag-changes|--pull-requests|--manual-branches|--manual-tags|--manual-pull-requests NAMES|any|off] [--pull-request-source X] [--auto-cancel true|false] [--remove-schedule] [--action TYPE:SCHEME[:PLATFORM]]... [--distribution internal|app-store|none] [-y]   # XcodeCloud.edit/save: lists the changes, asks; start conditions go as a set
 ascelerate xcode-cloud workflows create <product> [--like <workflow>] --name X [same options as update] [--disabled] [-y]   # XcodeCloud.createWorkflow: a copy of a workflow (always one: Xcode makes the product with it)
 ascelerate xcode-cloud runs <product> [--workflow X] [--limit N] [--json]   # Build runs, newest first
-ascelerate xcode-cloud runs info|issues|tests|artifacts <product> <number> [--errors|--failed|--type X --download DIR] [--json]   # info: + the build it uploaded (XcodeCloud.builds(runID:): the run's builds endpoint gives only IDs, seen 2026-11-04, so each is read with Builds.build)
+ascelerate xcode-cloud runs info|issues|tests|artifacts <product> <number> [--errors|--failed|--type X --download DIR [-y]] [--json]   # info: + the build it uploaded (XcodeCloud.builds(runID:): the run's builds endpoint gives only IDs, seen 2026-11-04, so each is read with Builds.build)
 ascelerate xcode-cloud runs logs <product> <number> [--action X] [--show FILE]   # Each action's log bundle (ZipReader): list, or print one
 ascelerate xcode-cloud start <product> <workflow> [--branch X | --tag X | --pull-request N] [--clean] [-y]
 ascelerate xcode-cloud rerun <product> <number> [--clean] [-y]      # Same commit and workflow again
@@ -725,7 +726,7 @@ Sources/ascelerate/
 
 ### Config (`ascelerate/screenshot.yml`)
 
-`ScreenshotConfig.load` refuses unknown keys (`checkKeys`, nearest known key suggested), duplicate device names and `framedOutputDirectory` equal to `outputDirectory`, and expands `~` in paths. A device may pin `runtime:` (a version) or `udid:`; otherwise `SimulatorManager.findDevice` takes the newest runtime's device of that name, and doctor warns when several runtimes have it. `darkMode` is always applied (`true` dark, else light). `stopAfterFirstError` also stops on a failed preparation. The DerivedData folder is the one whose `info.plist` `WorkspacePath` is the project's, and the xctestrun the scheme's.
+`ScreenshotConfig.load` refuses unknown keys (`checkKeys`, nearest known key suggested), duplicate device names and `framedOutputDirectory` equal to `outputDirectory`, and expands `~` in paths. A device may pin `runtime:` (a version) or `udid:`; otherwise `SimulatorManager.findDevice` takes the newest runtime's device of that name, and doctor warns when several runtimes have it. `darkMode` is always applied (`true` dark, else light). `stopAfterFirstError` also stops on a failed preparation. A simulator that can't be prepared fails alone: the others' tests run, and `numberOfRetries` covers it. The DerivedData folder is the one whose `info.plist` `WorkspacePath` is the project's, and the xctestrun the scheme's.
 
 Config is decoded directly as `ScreenshotConfig` (no wrapper key). Created by `ascelerate screenshot init` in the `ascelerate/` directory.
 

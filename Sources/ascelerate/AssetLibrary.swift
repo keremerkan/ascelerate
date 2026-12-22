@@ -118,9 +118,7 @@ extension AssetLibrary {
       }
       throw error
     }
-    for (asset, _, _) in old {
-      _ = try await deleteIfUnused(asset, client: client)
-    }
+    for (asset, _, _) in old { await cleanUp(asset, client: client) }
     return placementID
   }
 
@@ -152,6 +150,23 @@ extension AssetLibrary {
     guard try await unlessDryRunStopped({ try await deletePlacement(id: id, client: client) }) != nil,
       let asset
     else { return false }
-    return try await deleteIfUnused(asset, client: client)
+    return await cleanUp(asset, client: client)
+  }
+
+  /// Deletes an asset whose placement is gone, when nothing uses it any more; returns whether it
+  /// did. What was asked for is done by then, so a failure is only noted.
+  @discardableResult
+  private static func cleanUp(_ asset: Asset, client: ASCClient) async -> Bool {
+    do {
+      return try await deleteIfUnused(asset, client: client)
+    } catch {
+      let isVideo = if case .video = asset { true } else { false }
+      print("\n    " + cleanUpFailureNote(isVideo ? "an unused library video wasn't" : "an unused library image wasn't", error))
+      return false
+    }
+  }
+
+  static func cleanUpFailureNote(_ what: String, _ error: any Error) -> String {
+    yellow("Note:") + " \(what) cleaned up (\(describeError(error))); 'ascelerate apps media library --delete-unused' removes what's left later."
   }
 }

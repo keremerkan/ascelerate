@@ -12,6 +12,10 @@ struct ScreenshotRunner: Sendable {
     var retried: Bool = false
   }
 
+  typealias Simulator = (ScreenshotConfig.Device, SimulatorManager.SimDevice)
+  /// A device after a step, with the step's error if it failed.
+  typealias Outcome = (ScreenshotConfig.Device, SimulatorManager.SimDevice, (any Swift.Error)?)
+
   func run() async throws {
     let startTime = Date()
     let outputPath = URL(fileURLWithPath: config.outputDirectory).standardizedFileURL.path
@@ -48,55 +52,43 @@ struct ScreenshotRunner: Sendable {
       EventOutput.emit(ScreenshotEvent(
         event: "language", language: language, index: langIndex + 1, count: config.languages.count))
 
-      do {
-        if config.headless != true {
-          do {
-            try simulatorManager.launchUIHost()
-          } catch {
-            // Screenshots render off the framebuffer either way; windows are a nicety.
-            EventOutput.log("  " + yellow("Warning:") + " Could not open the simulator UI, continuing headless: \(error)")
-          }
+      if config.headless != true {
+        do {
+          try simulatorManager.launchUIHost()
+        } catch {
+          // Screenshots render off the framebuffer either way; windows are a nicety.
+          EventOutput.log("  " + yellow("Warning:") + " Could not open the simulator UI, continuing headless: \(error)")
         }
-
-        try await prepareDevicesConcurrently(
-          resolvedDevices: resolvedDevices,
-          language: language,
-          locale: locale,
-          simulatorManager: simulatorManager,
-          collector: collector,
-          isFirstRun: langIndex == 0
-        )
-      } catch {
-        EventOutput.log("\n  " + red("Failed to prepare simulators for \(language): \(error)"))
-        for (device, _) in resolvedDevices {
-          EventOutput.emit(.device("failed", device.simulator, language: language, message: "\(error)"))
-          results.append(Result(language: language, device: device.simulator, success: false, error: "\(error)"))
-        }
-        for (_, sim) in resolvedDevices {
-          try? simulatorManager.shutdown(udid: sim.udid)
-        }
-        // A failed preparation is an error like a failed test (Kerem, 2026-11-26).
-        if config.stopAfterFirstError == true {
-          EventOutput.log("\nStopping after first error.")
-          break
-        }
-        continue
       }
 
-      EventOutput.log("\n  Running tests concurrently...")
-      let deviceResults = await Self.runTests(resolvedDevices, language: language, testRunner: testRunner, buildResult: buildResult)
+      /// Prepares the devices and runs the tests on those that are ready: a simulator that can't be
+      /// prepared fails alone. Returns every device's result, and the ones to collect from.
+      func capture(_ devices: [Simulator], isRetry: Bool) async -> (results: [Result], tested: [Outcome]) {
+        let prepared = await prepareDevices(
+          devices, language: language, locale: locale, simulatorManager: simulatorManager, collector: collector,
+          forceErase: isRetry, isFirstRun: !isRetry && langIndex == 0)
+        var results: [Result] = []
+        for (device, sim, error) in prepared {
+          guard let error else { continue }
+          EventOutput.log("  [\(device.simulator)] " + red("Failed to prepare: \(error)"))
+          EventOutput.emit(.device("failed", device.simulator, language: language, message: "\(error)"))
+          results.append(Result(language: language, device: device.simulator, success: false, error: "\(error)"))
+          try? simulatorManager.shutdown(udid: sim.udid)
+        }
+        let ready = prepared.filter { $0.2 == nil }.map { ($0.0, $0.1) }
+        guard !ready.isEmpty else { return (results, []) }
+        EventOutput.log("\n  Running \(isRetry ? "retry tests" : "tests concurrently")...")
+        let tested = await Self.runTests(ready, language: language, testRunner: testRunner, buildResult: buildResult)
+        results += evaluateTestResults(tested, language: language, simulatorManager: simulatorManager)
+        return (results, tested)
+      }
 
-      var languageResults = evaluateTestResults(
-        deviceResults, language: language, simulatorManager: simulatorManager
-      )
-      // Track which device results to collect from (updated if retries succeed)
-      var pendingCollection = deviceResults
+      // pendingCollection: which device results to collect from (updated if retries succeed).
+      var (languageResults, pendingCollection) = await capture(resolvedDevices, isRetry: false)
 
       // Retry failed devices with fresh simulator state (erase + reboot + re-localize)
       let maxRetries = config.numberOfRetries ?? 0
-      if maxRetries > 0 {
-      for attempt in 1...maxRetries where languageResults.contains(where: { !$0.success }) {
-
+      for attempt in stride(from: 1, through: maxRetries, by: 1) {
         let failedDevices = resolvedDevices.filter { device, _ in
           languageResults.contains { !$0.success && $0.device == device.simulator }
         }
@@ -109,44 +101,15 @@ struct ScreenshotRunner: Sendable {
             event: "device", step: "retrying", language: language, device: device.simulator, index: attempt))
         }
 
-        // Remove failed results — they'll be replaced by retry results
+        // The failed results are replaced by the retry's.
         let failedDeviceNames = Set(failedDevices.map { $0.0.simulator })
         languageResults.removeAll { failedDeviceNames.contains($0.device) }
         pendingCollection.removeAll { failedDeviceNames.contains($0.0.simulator) }
 
-        do {
-          try await prepareDevicesConcurrently(
-            resolvedDevices: failedDevices,
-            language: language,
-            locale: locale,
-            simulatorManager: simulatorManager,
-            collector: collector,
-            forceErase: true
-          )
-
-          EventOutput.log("\n  Running retry tests...")
-          let retryResults = await Self.runTests(failedDevices, language: language, testRunner: testRunner, buildResult: buildResult)
-
-          var retryLanguageResults = evaluateTestResults(
-            retryResults, language: language, simulatorManager: simulatorManager
-          )
-          for i in retryLanguageResults.indices {
-            retryLanguageResults[i].retried = true
-          }
-          languageResults += retryLanguageResults
-          pendingCollection += retryResults
-        } catch {
-          EventOutput.log("\n  " + red("Retry preparation failed: \(error)"))
-          for (device, _) in failedDevices {
-            EventOutput.emit(.device("failed", device.simulator, language: language, message: "\(error)"))
-            languageResults.append(Result(language: language, device: device.simulator, success: false, error: "\(error)"))
-          }
-          for (_, sim) in failedDevices {
-            try? simulatorManager.shutdown(udid: sim.udid)
-          }
-          break
-        }
-      }
+        var retry = await capture(failedDevices, isRetry: true)
+        for i in retry.results.indices { retry.results[i].retried = true }
+        languageResults += retry.results
+        pendingCollection += retry.tested
       }
 
       // Clear previous screenshots only if every device succeeded (including after retries),
@@ -203,81 +166,72 @@ struct ScreenshotRunner: Sendable {
   /// boot (with localization dance if enabled), the single waitAfterBoot sleep, appearance,
   /// status bar override, app uninstall, and cache dir prep. Boot commands run in parallel
   /// so the `waitAfterBoot` isn't multiplied by device count.
-  private func prepareDevicesConcurrently(
-    resolvedDevices: [(ScreenshotConfig.Device, SimulatorManager.SimDevice)],
-    language: String,
-    locale: String,
-    simulatorManager: SimulatorManager,
-    collector: ScreenshotCollector,
-    forceErase: Bool = false,
-    isFirstRun: Bool = false
-  ) async throws {
+  /// Returns each device with its error, if it couldn't be prepared.
+  private func prepareDevices(
+    _ devices: [Simulator], language: String, locale: String, simulatorManager: SimulatorManager,
+    collector: ScreenshotCollector, forceErase: Bool, isFirstRun: Bool
+  ) async -> [Outcome] {
     let config = self.config
-    try await withThrowingTaskGroup(of: Void.self) { group in
-      for (device, sim) in resolvedDevices {
-        group.addTask {
-          let tag = "[\(device.simulator)]"
-          EventOutput.log("\n  \(tag) Preparing...")
-          EventOutput.emit(.device("preparing", device.simulator, language: language))
+    return await Self.concurrently(devices) { device, sim in
+      let tag = "[\(device.simulator)]"
+      EventOutput.log("\n  \(tag) Preparing...")
+      EventOutput.emit(.device("preparing", device.simulator, language: language))
 
-          let didErase = forceErase || config.eraseSimulator
-          if didErase {
-            EventOutput.log("  \(tag) Erasing...")
-            try simulatorManager.erase(udid: sim.udid)
-          }
+      let didErase = forceErase || config.eraseSimulator
+      if didErase {
+        EventOutput.log("  \(tag) Erasing...")
+        try simulatorManager.erase(udid: sim.udid)
+      }
 
-          if config.localizeSimulator {
-            try simulatorManager.boot(udid: sim.udid, waitUntilReady: false)
-            silenceSystemNoise(udid: sim.udid, tag: tag, simulatorManager: simulatorManager)
-            try simulatorManager.localize(udid: sim.udid, language: language, locale: locale)
-            EventOutput.log("  \(tag) Localized to \(language) (\(locale))")
-            try simulatorManager.shutdown(udid: sim.udid)
-            EventOutput.log("  \(tag) Booting and waiting for ready state...")
-            try simulatorManager.boot(udid: sim.udid)
-          } else {
-            EventOutput.log("  \(tag) Booting and waiting for ready state...")
-            try simulatorManager.boot(udid: sim.udid)
-            silenceSystemNoise(udid: sim.udid, tag: tag, simulatorManager: simulatorManager)
-          }
+      if config.localizeSimulator {
+        try simulatorManager.boot(udid: sim.udid, waitUntilReady: false)
+        silenceSystemNoise(udid: sim.udid, tag: tag, simulatorManager: simulatorManager)
+        try simulatorManager.localize(udid: sim.udid, language: language, locale: locale)
+        EventOutput.log("  \(tag) Localized to \(language) (\(locale))")
+        try simulatorManager.shutdown(udid: sim.udid)
+        EventOutput.log("  \(tag) Booting and waiting for ready state...")
+        try simulatorManager.boot(udid: sim.udid)
+      } else {
+        EventOutput.log("  \(tag) Booting and waiting for ready state...")
+        try simulatorManager.boot(udid: sim.udid)
+        silenceSystemNoise(udid: sim.udid, tag: tag, simulatorManager: simulatorManager)
+      }
 
-          if config.headless != true {
-            do {
-              try simulatorManager.showDeviceWindow(udid: sim.udid)
-            } catch {
-              EventOutput.log("  \(tag) " + yellow("Warning:") + " Could not open the device window: \(error)")
-            }
-          }
-
-          if let wait = config.waitAfterBoot, wait > 0 {
-            EventOutput.log("  \(tag) Waiting \(wait)s after boot...")
-            try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
-          }
-
-          if (didErase || isFirstRun), let extraWait = config.waitAfterEraseAndReboot, extraWait > 0 {
-            let reason = didErase ? "erased simulator" : "first run of this session"
-            EventOutput.log("  \(tag) Waiting \(extraWait)s for first-run system alerts (\(reason))...")
-            try await Task.sleep(nanoseconds: UInt64(extraWait) * 1_000_000_000)
-          }
-
-          // Always set (Kerem, 2026-11-26): dark for `darkMode: true`, light otherwise, so a
-          // run after a dark one doesn't capture dark.
-          try simulatorManager.setAppearance(udid: sim.udid, dark: config.darkMode == true)
-
-          if config.overrideStatusBar {
-            EventOutput.log("  \(tag) Overriding status bar...")
-            try simulatorManager.overrideStatusBar(udid: sim.udid, arguments: config.statusBarArguments)
-          }
-
-          if let bundleID = config.reinstallApp {
-            EventOutput.log("  \(tag) Uninstalling app...")
-            try? simulatorManager.uninstallApp(udid: sim.udid, bundleID: bundleID)
-          }
-
-          try collector.prepareCacheDirectory(language: language, locale: locale, device: device, udid: sim.udid)
-          EventOutput.emit(.device("ready", device.simulator, language: language))
+      if config.headless != true {
+        do {
+          try simulatorManager.showDeviceWindow(udid: sim.udid)
+        } catch {
+          EventOutput.log("  \(tag) " + yellow("Warning:") + " Could not open the device window: \(error)")
         }
       }
-      try await group.waitForAll()
+
+      if let wait = config.waitAfterBoot, wait > 0 {
+        EventOutput.log("  \(tag) Waiting \(wait)s after boot...")
+        try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+      }
+
+      if (didErase || isFirstRun), let extraWait = config.waitAfterEraseAndReboot, extraWait > 0 {
+        let reason = didErase ? "erased simulator" : "first run of this session"
+        EventOutput.log("  \(tag) Waiting \(extraWait)s for first-run system alerts (\(reason))...")
+        try await Task.sleep(nanoseconds: UInt64(extraWait) * 1_000_000_000)
+      }
+
+      // Always set (Kerem, 2026-11-26): dark for `darkMode: true`, light otherwise, so a
+      // run after a dark one doesn't capture dark.
+      try simulatorManager.setAppearance(udid: sim.udid, dark: config.darkMode == true)
+
+      if config.overrideStatusBar {
+        EventOutput.log("  \(tag) Overriding status bar...")
+        try simulatorManager.overrideStatusBar(udid: sim.udid, arguments: config.statusBarArguments)
+      }
+
+      if let bundleID = config.reinstallApp {
+        EventOutput.log("  \(tag) Uninstalling app...")
+        try? simulatorManager.uninstallApp(udid: sim.udid, bundleID: bundleID)
+      }
+
+      try collector.prepareCacheDirectory(language: language, locale: locale, device: device, udid: sim.udid)
+      EventOutput.emit(.device("ready", device.simulator, language: language))
     }
   }
 
@@ -301,32 +255,36 @@ struct ScreenshotRunner: Sendable {
 
   /// Runs each device's tests at once (the first run and the retry), with each one's error.
   private static func runTests(
-    _ devices: [(ScreenshotConfig.Device, SimulatorManager.SimDevice)], language: String,
-    testRunner: ScreenshotTestRunner, buildResult: ScreenshotTestRunner.BuildResult
-  ) async -> [(ScreenshotConfig.Device, SimulatorManager.SimDevice, Swift.Error?)] {
-    await withTaskGroup(of: (ScreenshotConfig.Device, SimulatorManager.SimDevice, Swift.Error?).self) { group in
+    _ devices: [Simulator], language: String, testRunner: ScreenshotTestRunner, buildResult: ScreenshotTestRunner.BuildResult
+  ) async -> [Outcome] {
+    await concurrently(devices) { device, sim in
+      EventOutput.emit(.device("testing", device.simulator, language: language))
+      try testRunner.test(device: device, udid: sim.udid, language: language, buildResult: buildResult)
+    }
+  }
+
+  /// Runs `work` for every device at once and returns each with its error, if it threw: one
+  /// device's failure doesn't stop the others.
+  static func concurrently(
+    _ devices: [Simulator], _ work: @escaping @Sendable (ScreenshotConfig.Device, SimulatorManager.SimDevice) async throws -> Void
+  ) async -> [Outcome] {
+    await withTaskGroup(of: Outcome.self) { group in
       for (device, sim) in devices {
-        EventOutput.emit(.device("testing", device.simulator, language: language))
         group.addTask {
           do {
-            try testRunner.test(device: device, udid: sim.udid, language: language, buildResult: buildResult)
+            try await work(device, sim)
             return (device, sim, nil)
           } catch {
             return (device, sim, error)
           }
         }
       }
-
-      var collected: [(ScreenshotConfig.Device, SimulatorManager.SimDevice, Swift.Error?)] = []
-      for await result in group {
-        collected.append(result)
-      }
-      return collected
+      return await group.reduce(into: []) { $0.append($1) }
     }
   }
 
   private func evaluateTestResults(
-    _ deviceResults: [(ScreenshotConfig.Device, SimulatorManager.SimDevice, Swift.Error?)],
+    _ deviceResults: [Outcome],
     language: String,
     simulatorManager: SimulatorManager
   ) -> [Result] {
@@ -368,7 +326,7 @@ struct ScreenshotRunner: Sendable {
   /// Collects screenshots from cache for successful results. Updates results in place on collection failure.
   private func collectScreenshots(
     results: inout [Result],
-    deviceResults: [(ScreenshotConfig.Device, SimulatorManager.SimDevice, Swift.Error?)],
+    deviceResults: [Outcome],
     language: String,
     collector: ScreenshotCollector
   ) {

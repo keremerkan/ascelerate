@@ -570,8 +570,9 @@ struct ProfilesCommand: AsyncParsableCommand {
       // Reissue each profile
       var succeeded = 0
       var failed = skipped.count
+      var notSent = 0
       for plan in plans {
-        if await reissueProfile(
+        switch await reissueProfile(
           plan.profile,
           bundleIDIdentifier: plan.profile.bundleIdentifier ?? "—",
           certs: plan.certs,
@@ -580,15 +581,13 @@ struct ProfilesCommand: AsyncParsableCommand {
           verb: "reissued",
           client: client
         ) {
-          succeeded += 1
-        } else {
-          failed += 1
+          case .done: succeeded += 1
+          case .failed: failed += 1
+          case .notSent: notSent += 1
         }
       }
 
-      print()
-      print("Done. \(succeeded) reissued, \(failed) failed.")
-      if failed > 0 { throw ExitCode.failure }
+      try finishItems("reissued", succeeded: succeeded, failed: failed, notSent: notSent)
     }
   }
 
@@ -649,21 +648,23 @@ struct ProfilesCommand: AsyncParsableCommand {
 
       var succeeded = 0
       var failed = 0
+      var notSent = 0
       for profile in profiles {
         let pName = profile.name.isEmpty ? "—" : profile.name
         do {
           try await Profiles.delete(id: profile.id, client: client)
           print("  OK   \(pName)")
           succeeded += 1
+        } catch where ASCDryRunStop.from(error) != nil {
+          print("  DRY  \(pName) — not sent (dry run)")
+          notSent += 1
         } catch {
           print("  FAIL \(pName) — \(describeError(error))")
           failed += 1
         }
       }
 
-      print()
-      print("Done. \(succeeded) deleted, \(failed) failed.")
-      if failed > 0 { throw ExitCode.failure }
+      try finishItems("deleted", succeeded: succeeded, failed: failed, notSent: notSent)
     }
   }
 }
@@ -696,9 +697,13 @@ func fetchCertificates(fitting profileType: String? = nil, client: ASCClient) as
   return Profiles.certificates(allCerts, fitting: profileType)
 }
 
+/// How reissuing one of several profiles ended.
+enum ReissueOutcome {
+  case done, failed, notSent
+}
+
 /// Reissues `profile` (`Profiles.reissue`) and prints an OK/FAIL/SKIP line, plus a recovery
-/// command when the old profile was deleted but the new one couldn't be created. Returns true on
-/// success.
+/// command when the old profile was deleted but the new one couldn't be created.
 func reissueProfile(
   _ profile: Profiles.Profile,
   bundleIDIdentifier: String,
@@ -707,14 +712,14 @@ func reissueProfile(
   deviceUDIDs: [String]? = nil,
   verb: String,
   client: ASCClient
-) async -> Bool {
+) async -> ReissueOutcome {
   let profileName = profile.name.isEmpty ? "—" : profile.name
   do {
     let created = try await Profiles.reissue(
       profile, certificateIDs: certs.map(\.id), deviceIDs: overrideDeviceIDs, client: client)
     let newExpiry = created.expirationDate.map { formatDate($0) } ?? "—"
     print("  OK   \(profileName) — \(verb) with \(certs.count) cert(s) (expires \(newExpiry))")
-    return true
+    return .done
   } catch {
     switch error {
       case .unknownType, .noBundleID:
@@ -723,6 +728,7 @@ func reissueProfile(
         print("  FAIL \(profileName) — could not fetch its devices: \(describeError(underlying))")
       case .deleteFailed(let underlying) where ASCDryRunStop.from(underlying) != nil:
         print("  DRY  \(profileName) — not sent (dry run): the delete and the create with \(certs.count) cert(s)")
+        return .notSent
       case .deleteFailed(let underlying):
         print("  FAIL \(profileName) — delete failed: \(describeError(underlying))")
       case .createFailed(let underlying, let readUDIDs):
@@ -732,7 +738,7 @@ func reissueProfile(
         print("  FAIL \(profileName) — recreate failed: \(describeError(underlying))")
         print("         Recovery: ascelerate profiles create --name \"\(profileName)\" --type \(profile.type ?? "") --bundle-id \(bundleIDIdentifier) --certificates \(certSpec)\(devicesArg)")
     }
-    return false
+    return .failed
   }
 }
 

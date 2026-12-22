@@ -120,6 +120,7 @@ Only fields present in the JSON get updated — omitted fields are left unchange
 ```bash
 ascelerate apps media download <app>
 ascelerate apps media download <app> --locale en-US,tr          # Only some locales
+ascelerate apps media download <app> --folder media/ -y         # Into a folder with files: merges (others stay); add --clean to delete the folder's other files (confirm with the user first)
 ascelerate apps media upload <app> media/
 ascelerate apps media upload <app> screenshots.zip            # Zip/tar/tar.gz support
 ascelerate apps media upload <app>                            # Interactive picker
@@ -455,7 +456,7 @@ ascelerate xcode-cloud runs info <app> <number> [--json]     # run + actions + t
 ascelerate xcode-cloud runs issues <app> <number> [--errors] [--json]
 ascelerate xcode-cloud runs tests <app> <number> [--failed] [--json]
 ascelerate xcode-cloud runs logs <app> <number> [--action "Build - iOS"] [--show xcodebuild-build.log]   # each action's log bundle
-ascelerate xcode-cloud runs artifacts <app> <number> [--type LOG_BUNDLE,ARCHIVE] [--download DIR] [--json]
+ascelerate xcode-cloud runs artifacts <app> <number> [--type LOG_BUNDLE,ARCHIVE] [--download DIR [-y]] [--json]   # --json refuses files already in DIR without -y
 ascelerate xcode-cloud start <app> "Release" [--branch X | --tag X | --pull-request N] [--clean]
 ascelerate xcode-cloud rerun <app> <number> [--clean]       # same commit, same workflow
 ascelerate xcode-cloud repositories | xcode-versions [--json]

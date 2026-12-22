@@ -921,11 +921,15 @@ struct TestFlightCommand: AsyncParsableCommand {
         print()
 
         var failed: [String] = []
+        var notSent = 0
         for t in testers {
           do {
             try await BetaTesters.create(
               email: t.email, firstName: t.firstName, lastName: t.lastName, groupIDs: groups.map(\.id), client: client)
             print("  \(t.email) \(green("Added."))")
+          } catch where ASCDryRunStop.from(error) != nil {
+            print("  \(t.email) not sent (dry run)")
+            notSent += 1
           } catch {
             failed.append(t.email)
             print("  \(t.email) \(red("Failed:")) \(describeError(error))")
@@ -933,7 +937,9 @@ struct TestFlightCommand: AsyncParsableCommand {
         }
 
         print()
-        if failed.isEmpty {
+        if notSent > 0 && failed.isEmpty {
+          print("Dry run complete. \(notSent) tester(s) would be added to \(groupNames).")
+        } else if failed.isEmpty {
           success("Added", "\(testers.count) tester(s) to \(groupNames).")
         } else {
           print(red("\(failed.count) of \(testers.count) tester(s) failed:") + " \(failed.joined(separator: ", "))")

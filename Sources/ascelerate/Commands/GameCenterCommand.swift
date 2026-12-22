@@ -56,20 +56,54 @@ struct GameCenterCommand: AsyncParsableCommand {
     return found
   }
 
-  /// The version whose text and images can change: the latest when it's editable, else (after a
-  /// confirmation) a new one. One in review can't change.
-  static func editableVersion<Item: GameCenterItem>(of item: Item, client: ASCClient) async throws -> GameCenter.Version? {
-    if let latest = item.latestVersion, latest.isEditable { return latest }
-    if let state = item.latestVersion?.state, ["READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW"].contains(state) {
-      throw ValidationError("'\(item.displayName)' is \(formatState(state)); its text and images can't change until App Review is done.")
+  /// The version a change of text or images goes to: the latest when it's editable, else a new one,
+  /// made only after the change itself is confirmed. One in review can't change.
+  struct VersionToEdit<Item: GameCenterItem> {
+    let item: Item
+    /// The new version's number when one has to be made.
+    let next: Int?
+
+    init(_ item: Item) throws {
+      self.item = item
+      if item.latestVersion?.isEditable == true {
+        next = nil
+        return
+      }
+      if let state = item.latestVersion?.state, ["READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW"].contains(state) {
+        throw ValidationError("'\(item.displayName)' is \(formatState(state)); its text and images can't change until App Review is done.")
+      }
+      next = (item.latestVersion?.version ?? 0) + 1
     }
-    let next = (item.latestVersion?.version ?? 0) + 1
-    guard confirm("'\(item.displayName)' version \(item.latestVersion?.version ?? 0) is \(formatState(item.latestVersion?.state ?? "-")). Make version \(next) to change it? [y/N] ") else {
-      print(yellow("Cancelled."))
-      return nil
+
+    /// For the question, when the change makes a version: " in a new version 3 (version 2 is Live)".
+    var note: String {
+      guard let next else { return "" }
+      let latest = item.latestVersion.map { " (version \($0.version ?? 0) is \(formatState($0.state ?? "-")))" } ?? ""
+      return " in a new version \(next)\(latest)"
     }
-    return try await unlessDryRunStopped { try await Item.createVersion(itemID: item.id, client: client) }
-      ?? GameCenter.Version(id: "DRY-RUN-VERSION", version: next, state: "PREPARE_FOR_SUBMISSION")
+
+    /// The languages of the latest version: what the change is compared with.
+    func currentLocalizations(client: ASCClient) async throws -> [Item.Localization] {
+      guard let latest = item.latestVersion else { return [] }
+      return try await Item.localizations(versionID: latest.id, client: client)
+    }
+
+    /// The version to write to, made now if needed. A dry run stops there (`ASCDryRunStop`).
+    func make(client: ASCClient) async throws -> GameCenter.Version {
+      if next == nil, let latest = item.latestVersion { return latest }
+      let made = try await Item.createVersion(itemID: item.id, client: client)
+      print(green("Created") + " version \(made.version ?? next ?? 0) of '\(item.displayName)'.")
+      return made
+    }
+
+    /// The version to write languages to and those it has: `current`, or a new version's own (their
+    /// IDs differ). Under dry run a new version is a placeholder, so the next requests still show.
+    func makeWithLocalizations(
+      current: [Item.Localization], client: ASCClient
+    ) async throws -> (versionID: String, localizations: [Item.Localization]) {
+      guard let version = try await unlessDryRunStopped({ try await make(client: client) }) else { return ("DRY-RUN-VERSION", []) }
+      return (version.id, next == nil ? current : try await Item.localizations(versionID: version.id, client: client))
+    }
   }
 
   /// A localization file's fields as "Label: value" lines.
@@ -427,25 +461,27 @@ struct GameCenterLocalizations<Item: GameCenterItem>: AsyncParsableCommand {
       let client = try ClientFactory.makeClient()
       let (_, detail) = try await GameCenterCommand.context(app: arguments.app, client: client)
       let item = try GameCenterCommand.find(arguments.item, in: try await Item.listForLookup(owner: detail.owner, client: client))
-      guard let version = try await GameCenterCommand.editableVersion(of: item, client: client) else { return }
-      let existing = version.id.hasPrefix("DRY-RUN") ? [] : try await Item.localizations(versionID: version.id, client: client)
-      let byLocale = Dictionary(existing.map { ($0.locale.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+      let edit = try GameCenterCommand.VersionToEdit(item)
+      let current = try await edit.currentLocalizations(client: client)
+      var byLocale = Dictionary(current.map { ($0.locale.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
       let changes = updates.keys.sorted().filter { byLocale[$0.lowercased()]?.fields != updates[$0] }
       guard !changes.isEmpty else {
         print("Nothing to change.")
         return
       }
       for locale in changes { print("  \(byLocale[locale.lowercased()] == nil ? "Add" : "Update") \(localeName(locale))") }
-      guard confirm("Save \(changes.count) language\(changes.count == 1 ? "" : "s") of '\(item.displayName)'? [y/N] ") else {
+      guard confirm("Save \(changes.count) language\(changes.count == 1 ? "" : "s") of '\(item.displayName)'\(edit.note)? [y/N] ") else {
         print(yellow("Cancelled."))
         return
       }
+      let (versionID, existing) = try await edit.makeWithLocalizations(current: current, client: client)
+      byLocale = Dictionary(existing.map { ($0.locale.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
       var failed = 0
       for locale in changes {
         do {
           let done = try await unlessDryRunStopped {
             try await Item.saveLocalization(
-              versionID: version.id, locale: locale, existing: byLocale[locale.lowercased()], fields: updates[locale]!, client: client)
+              versionID: versionID, locale: locale, existing: byLocale[locale.lowercased()], fields: updates[locale]!, client: client)
           }
           if done != nil { print(green("Saved") + " \(localeName(locale)).") }
         } catch {
@@ -473,16 +509,21 @@ struct GameCenterLocalizations<Item: GameCenterItem>: AsyncParsableCommand {
       let client = try ClientFactory.makeClient()
       let (_, detail) = try await GameCenterCommand.context(app: arguments.app, client: client)
       let item = try GameCenterCommand.find(arguments.item, in: try await Item.listForLookup(owner: detail.owner, client: client))
-      guard let version = try await GameCenterCommand.editableVersion(of: item, client: client) else { return }
-      let existing = version.id.hasPrefix("DRY-RUN") ? [] : try await Item.localizations(versionID: version.id, client: client)
-      guard let localization = existing.first(where: { $0.locale.lowercased() == locale.lowercased() }) else {
+      let edit = try GameCenterCommand.VersionToEdit(item)
+      let current = try await edit.currentLocalizations(client: client)
+      guard let localization = current.first(where: { $0.locale.lowercased() == locale.lowercased() }) else {
         throw ValidationError("'\(item.displayName)' has no \(localeName(locale)).")
       }
-      guard confirm("Delete \(localeName(localization.locale)) of '\(item.displayName)'? [y/N] ") else {
+      guard confirm("Delete \(localeName(localization.locale)) of '\(item.displayName)'\(edit.note)? [y/N] ") else {
         print(yellow("Cancelled."))
         return
       }
-      try await Item.deleteLocalization(id: localization.id, client: client)
+      let version = try await edit.make(client: client)
+      // A new version has its own copy of the language.
+      let localizations = edit.next == nil ? current : try await Item.localizations(versionID: version.id, client: client)
+      if let copy = localizations.first(where: { $0.locale == localization.locale }) {
+        try await Item.deleteLocalization(id: copy.id, client: client)
+      }
       print(green("Deleted") + " \(localeName(localization.locale)).")
     }
   }
@@ -518,41 +559,65 @@ struct GameCenterImage<Item: GameCenterItem>: AsyncParsableCommand {
   /// Which image: a language's, or the version's default one.
   struct Target {
     let label: String
+    /// The question's note on the new version the change makes, if any.
+    let note: String
     let current: GameCenter.Image?
     let upload: (String) async throws -> String
     /// The image as Apple has it now.
     let read: () async throws -> GameCenter.Image?
+    /// The same image on the version to change, made now if needed: ask first.
+    var editable: () async throws -> Target
   }
 
-  /// The image slot on an editable version.
+  /// The image on the latest version, checked to be one that can change.
   static func target(
     _ arguments: GameCenterItemArguments, locale: String?, isDefault: Bool, client: ASCClient
-  ) async throws -> (Item, Target)? {
+  ) async throws -> Target {
     guard (locale == nil) == isDefault else { throw ValidationError("Give --locale or --default.") }
     let defaultKind = Item.self as? any GameCenterDefaultImageItem.Type
     if isDefault, defaultKind == nil { throw ValidationError("\(GameCenterCommand.article(Item.noun).prefix(1).uppercased() + GameCenterCommand.article(Item.noun).dropFirst()) has no default image; give --locale.") }
     let (_, detail) = try await GameCenterCommand.context(app: arguments.app, client: client)
     let item = try GameCenterCommand.find(arguments.item, in: try await Item.listForLookup(owner: detail.owner, client: client))
-    guard let version = try await GameCenterCommand.editableVersion(of: item, client: client) else { return nil }
-    if version.id.hasPrefix("DRY-RUN") {
-      throw ValidationError("Dry run: the new version wasn't made, so there's nothing to add an image to yet.")
+    let edit = try GameCenterCommand.VersionToEdit(item)
+    guard let latest = item.latestVersion else { throw ValidationError("'\(item.displayName)' has no version yet.") }
+    var target = try await target(on: latest, of: item, note: edit.note, locale: isDefault ? nil : locale, client: client)
+    if edit.next != nil {
+      target.editable = {
+        try await Self.target(on: try await edit.make(client: client), of: item, note: "", locale: isDefault ? nil : locale, client: client)
+      }
     }
-    if let defaultKind, isDefault {
+    return target
+  }
+
+  /// The image on one version: a language's, or the default one without `locale`.
+  private static func target(
+    on version: GameCenter.Version, of item: Item, note: String, locale: String?, client: ASCClient
+  ) async throws -> Target {
+    func target(
+      _ label: String, current: GameCenter.Image?, upload: @escaping (String) async throws -> String,
+      read: @escaping () async throws -> GameCenter.Image?
+    ) -> Target {
+      var target = Target(label: label, note: note, current: current, upload: upload, read: read, editable: { throw CancellationError() })
+      let same = target
+      target.editable = { same }
+      return target
+    }
+    if locale == nil, let defaultKind = Item.self as? any GameCenterDefaultImageItem.Type {
       let current = try await defaultKind.defaultImage(versionID: version.id, client: client)
-      return (item, Target(
-        label: "the default image of '\(item.displayName)'", current: current,
+      return target(
+        "the default image of '\(item.displayName)'", current: current,
         upload: { try await defaultKind.uploadDefaultImage(versionID: version.id, filePath: $0, client: client) },
-        read: { try await defaultKind.defaultImage(versionID: version.id, client: client) }))
+        read: { try await defaultKind.defaultImage(versionID: version.id, client: client) })
     }
     guard let localization = try await Item.localizations(versionID: version.id, client: client)
-      .first(where: { $0.locale.lowercased() == locale!.lowercased() })
+      .first(where: { $0.locale.lowercased() == locale?.lowercased() })
     else {
-      throw ValidationError("'\(item.displayName)' has no \(localeName(locale!)); add it first (localizations import or set).")
+      throw ValidationError("'\(item.displayName)' has no \(localeName(locale ?? "")); add it first (localizations import or set).")
     }
-    return (item, Target(
-      label: "\(localeName(localization.locale)) of '\(item.displayName)'", current: localization.image,
+    return target(
+      "\(localeName(localization.locale)) of '\(item.displayName)'", current: localization.image,
       upload: { try await Item.uploadImage(localizationID: localization.id, filePath: $0, client: client) },
-      read: { try await Item.localizations(versionID: version.id, client: client).first { $0.id == localization.id }?.image }))
+      read: { try await Item.localizations(versionID: version.id, client: client).first { $0.id == localization.id }?.image })
   }
 
   struct Upload: AsyncParsableCommand {
@@ -578,12 +643,13 @@ struct GameCenterImage<Item: GameCenterItem>: AsyncParsableCommand {
       guard FileManager.default.fileExists(atPath: path) else { throw ValidationError("File not found at '\(path)'.") }
       try GameCenterImage.checkSize(path)
       let client = try ClientFactory.makeClient()
-      guard let (_, target) = try await GameCenterImage.target(arguments, locale: locale, isDefault: `default`, client: client) else { return }
+      var target = try await GameCenterImage.target(arguments, locale: locale, isDefault: `default`, client: client)
       let replacing = target.current.map { " (replacing \($0.fileName))" } ?? ""
-      guard confirm("Upload \((path as NSString).lastPathComponent) as \(target.label)\(replacing)? [y/N] ") else {
+      guard confirm("Upload \((path as NSString).lastPathComponent) as \(target.label)\(replacing)\(target.note)? [y/N] ") else {
         print(yellow("Cancelled."))
         return
       }
+      target = try await target.editable()
       // A language holds one image, so the current one goes first; everything checkable about the
       // new file was checked above.
       if let old = target.current {
@@ -632,16 +698,17 @@ struct GameCenterImage<Item: GameCenterItem>: AsyncParsableCommand {
     func run() async throws {
       if yes { autoConfirm = true }
       let client = try ClientFactory.makeClient()
-      guard let (_, target) = try await GameCenterImage.target(arguments, locale: locale, isDefault: `default`, client: client) else { return }
+      let target = try await GameCenterImage.target(arguments, locale: locale, isDefault: `default`, client: client)
       guard let image = target.current else {
         print("There's no image for \(target.label).")
         return
       }
-      guard confirm("Delete \(image.fileName), \(target.label)? [y/N] ") else {
+      guard confirm("Delete \(image.fileName), \(target.label)\(target.note)? [y/N] ") else {
         print(yellow("Cancelled."))
         return
       }
-      try await Item.deleteImage(id: image.id, client: client)
+      // A new version has its own copy of the image, or none.
+      if let copy = try await target.editable().current { try await Item.deleteImage(id: copy.id, client: client) }
       print(green("Deleted") + " the image.")
     }
   }
@@ -656,20 +723,23 @@ func saveGameCenterLocale<Item: GameCenterItem>(
   let client = try ClientFactory.makeClient()
   let (_, detail) = try await GameCenterCommand.context(app: arguments.app, client: client)
   let item = try GameCenterCommand.find(arguments.item, in: try await Item.listForLookup(owner: detail.owner, client: client))
-  guard let version = try await GameCenterCommand.editableVersion(of: item, client: client) else { return }
-  let existing = version.id.hasPrefix("DRY-RUN")
-    ? nil : try await Item.localizations(versionID: version.id, client: client).first { $0.locale.lowercased() == locale.lowercased() }
+  let edit = try GameCenterCommand.VersionToEdit(item)
+  let current = try await edit.currentLocalizations(client: client)
+  let existing = current.first { $0.locale.lowercased() == locale.lowercased() }
   let new = fields(existing?.fields)
   guard new != existing?.fields else {
     print("Nothing to change.")
     return
   }
   for (label, value) in try GameCenterCommand.fieldLines(new) { print("  \(label): \(value)") }
-  guard confirm("\(existing == nil ? "Add" : "Update") \(localeName(locale)) of '\(item.displayName)'? [y/N] ") else {
+  guard confirm("\(existing == nil ? "Add" : "Update") \(localeName(locale)) of '\(item.displayName)'\(edit.note)? [y/N] ") else {
     print(yellow("Cancelled."))
     return
   }
-  try await Item.saveLocalization(versionID: version.id, locale: existing?.locale ?? locale, existing: existing, fields: new, client: client)
+  let (versionID, localizations) = try await edit.makeWithLocalizations(current: current, client: client)
+  try await Item.saveLocalization(
+    versionID: versionID, locale: existing?.locale ?? locale,
+    existing: localizations.first { $0.locale.lowercased() == locale.lowercased() }, fields: new, client: client)
   print(green("Saved") + " \(localeName(locale)).")
 }
 

@@ -75,6 +75,8 @@ Sin `--to-certs`, cada perfil recibe todos los certificados que encajan con su t
 
 Los certificados caducados nunca entran en un perfil reemitido, con o sin `--to-certs`.
 
+Si varios perfiles comparten un nombre, `delete` y `reissue` lo rechazan y los muestran; elija uno en la lista que aparece al ejecutar el comando sin nombre.
+
 ## Más opciones
 
 Opciones que los ejemplos anteriores no muestran:

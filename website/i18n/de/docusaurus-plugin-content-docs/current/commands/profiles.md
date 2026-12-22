@@ -75,6 +75,8 @@ Ohne `--to-certs` erhält jedes Profil alle Zertifikate, die zu seinem Typ passe
 
 Abgelaufene Zertifikate kommen nie in ein neu ausgestelltes Profil, mit oder ohne `--to-certs`.
 
+Einen Namen, den mehrere Profile tragen, lehnen `delete` und `reissue` ab und listen die Profile auf; wählen Sie eines aus der Liste, die der Befehl ohne Namen zeigt.
+
 ## Weitere Optionen
 
 Optionen, die die Beispiele oben nicht zeigen:

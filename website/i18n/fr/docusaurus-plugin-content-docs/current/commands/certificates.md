@@ -37,7 +37,7 @@ ascelerate certs create --type DISTRIBUTION
 ascelerate certs create --type DEVELOPMENT --csr my-request.pem
 ```
 
-La clé privée est écrite (lisible par vous seul) et le dossier de sortie vérifié avant que le certificat soit demandé ; si la demande échoue, la clé est retirée. Un certificat créé à partir de `--csr` est enregistré lui aussi, sous `<numéro de série>.cer` sans `--output`. Après l'import dans le trousseau, la commande propose de supprimer les fichiers locaux ; avec `--output` ou `--yes`, ils sont conservés, sauf si vous passez `--delete-local-files`.
+La clé privée est écrite (lisible par vous seul) et le dossier de sortie vérifié avant que le certificat soit demandé ; si Apple refuse la demande, la clé est retirée. Après un délai dépassé ou une erreur du serveur, le certificat peut tout de même exister, la clé est donc conservée : vérifiez avec `certs list`. Un certificat créé à partir de `--csr` est enregistré lui aussi, sous `<numéro de série>.cer` sans `--output`. Après l'import dans le trousseau, la commande propose de supprimer les fichiers locaux ; avec `--output` ou `--yes`, ils sont conservés, sauf si vous passez `--delete-local-files`.
 
 Lorsqu'aucun `--csr` n'est fourni, la commande génère automatiquement une paire de clés RSA et un CSR, puis importe le tout dans le trousseau de connexion.
 

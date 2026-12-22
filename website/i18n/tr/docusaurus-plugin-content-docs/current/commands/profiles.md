@@ -75,6 +75,8 @@ ascelerate profiles reissue --all --to-certs ABC123,DEF456
 
 Süresi dolmuş sertifikalar, `--to-certs` olsun olmasın, yeniden oluşturulan bir profile asla girmez.
 
+Birden çok profilin paylaştığı bir ad `delete` ve `reissue` tarafından reddedilir ve bu profiller listelenir; komutu ad vermeden çalıştırıp listeden birini seçin.
+
 ## Diğer seçenekler
 
 Yukarıdaki örneklerde görünmeyen seçenekler:

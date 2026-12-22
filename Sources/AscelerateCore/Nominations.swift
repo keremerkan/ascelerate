@@ -148,7 +148,7 @@ public enum Nominations {
         _type: "nominations"
       )))).ok
     }
-    return try await get(id: id, client: client)
+    return try await withTransientRetry { try await get(id: id, client: client) }
   }
 
   /// Sends a draft to Apple's editors.
@@ -172,7 +172,8 @@ public enum Nominations {
     _ = try await client.nominationsUpdateInstance(
       path: .init(id: id), body: .json(.init(data: .init(attributes: attributes, id: id, _type: "nominations")))
     ).ok
-    return try await get(id: id, client: client)
+    // Written: only the read after it is retried, as in `create`.
+    return try await withTransientRetry { try await get(id: id, client: client) }
   }
 
   private static func actors(in included: [Components.Schemas.NominationsResponse.IncludedPayloadPayload]?) -> [String: Actor] {

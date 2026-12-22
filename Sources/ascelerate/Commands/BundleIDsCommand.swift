@@ -530,8 +530,9 @@ private func regenerateProfilesIfNeeded(bundleID: BundleIDs.BundleID, asked: Boo
 
   var succeeded = 0
   var failed = skipped.count
+  var notSent = 0
   for plan in plans {
-    if await reissueProfile(
+    switch await reissueProfile(
       plan.profile,
       bundleIDIdentifier: bidIdentifier,
       certs: plan.certs,
@@ -540,15 +541,13 @@ private func regenerateProfilesIfNeeded(bundleID: BundleIDs.BundleID, asked: Boo
       verb: "regenerated",
       client: client
     ) {
-      succeeded += 1
-    } else {
-      failed += 1
+      case .done: succeeded += 1
+      case .failed: failed += 1
+      case .notSent: notSent += 1
     }
   }
 
-  print()
-  print("Done. \(succeeded) regenerated, \(failed) failed.")
-  if failed > 0 { throw ExitCode.failure }
+  try finishItems("regenerated", succeeded: succeeded, failed: failed, notSent: notSent)
 }
 
 /// Prompts the user to select a bundle identifier from a numbered list.

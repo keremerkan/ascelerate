@@ -76,7 +76,7 @@ enum BuildUploader {
     let client = try ClientFactory.makeClient()
     let app = try await findApp(bundleID: info.bundleID, client: client)
     let fileName = (path as NSString).lastPathComponent
-    let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? Int ?? 0
+    let size = try MediaFile.size(atPath: path)
     EventOutput.log("Uploading \(fileName): \(info.bundleID) \(info.version) (\(info.buildNumber)), \(formatState(info.platform))")
     EventOutput.emit(BuildEvent(
       event: "uploading", path: path, bundleID: info.bundleID, version: info.version, build: info.buildNumber,
@@ -162,37 +162,47 @@ enum BuildUploader {
   /// Polls the build upload until App Store Connect processes the file, PROCESSING or COMPLETE
   /// (returns Apple's warnings), or refused it, FAILED (throws with Apple's messages).
   private static func waitForUpload(id: String, client: ASCClient) async throws -> [String] {
-    let deadline = Date().addingTimeInterval(15 * 60)
-    while Date() < deadline {
-      let upload = try await withTransientRetry {
-        try await client.buildUploadsGetInstance(path: .init(id: id)).ok.body.json.data
-      }
-      let state = upload.attributes?.state
-      switch state?.state {
-      case "PROCESSING", "COMPLETE":
-        if !EventOutput.emitsEvents { print(" done.") }
-        printDetails(state?.warnings, label: "Warning")
-        printDetails(state?.infos, label: "Note")
-        EventOutput.log(
-          green("Upload complete.")
-            + " App Store Connect processes the build next, usually within 15 minutes ('ascelerate builds await-processing')."
-        )
-        return (state?.warnings ?? []).map(describe)
-      case "FAILED":
-        if !EventOutput.emitsEvents { print() }
-        let errors = (state?.errors ?? []).map(describe)
-        throw ValidationError("App Store Connect rejected the upload:\n" + (errors.isEmpty ? "  (no details)" : errors.map { "  - \($0)" }.joined(separator: "\n")))
-      default:
-        if !EventOutput.emitsEvents {
-          print(".", terminator: "")
-          fflush(stdout)
+    // An outage says nothing about the upload, which Apple already has: it's waited out.
+    do {
+      return try await Builds.poll(
+        every: .seconds(5), until: Date().addingTimeInterval(15 * 60),
+        timeout: ValidationError("App Store Connect didn't start processing the file within 15 minutes; check it with 'ascelerate builds uploads'."),
+        failed: { error in
+          if !EventOutput.emitsEvents { print() }
+          EventOutput.log("Couldn't reach App Store Connect, trying again: \(describeError(error))")
         }
-        // Apple starts processing a committed file within seconds to a few minutes.
-        try await Task.sleep(for: .seconds(5))
+      ) {
+        let upload = try await withTransientRetry {
+          try await client.buildUploadsGetInstance(path: .init(id: id)).ok.body.json.data
+        }
+        let state = upload.attributes?.state
+        switch state?.state {
+        case "PROCESSING", "COMPLETE":
+          if !EventOutput.emitsEvents { print(" done.") }
+          printDetails(state?.warnings, label: "Warning")
+          printDetails(state?.infos, label: "Note")
+          EventOutput.log(
+            green("Upload complete.")
+              + " App Store Connect processes the build next, usually within 15 minutes ('ascelerate builds await-processing')."
+          )
+          return (state?.warnings ?? []).map(describe)
+        case "FAILED":
+          if !EventOutput.emitsEvents { print() }
+          let errors = (state?.errors ?? []).map(describe)
+          throw ValidationError("App Store Connect rejected the upload:\n" + (errors.isEmpty ? "  (no details)" : errors.map { "  - \($0)" }.joined(separator: "\n")))
+        default:
+          // Apple starts processing a committed file within seconds to a few minutes.
+          if !EventOutput.emitsEvents {
+            print(".", terminator: "")
+            fflush(stdout)
+          }
+          return nil
+        }
       }
+    } catch where isTransientError(error) {
+      throw ValidationError(
+        "The file was sent, but App Store Connect couldn't be reached to see what became of it: \(describeError(error))\nCheck it with 'ascelerate builds uploads' before uploading again.")
     }
-    if !EventOutput.emitsEvents { print() }
-    throw ValidationError("App Store Connect didn't start processing the file within 15 minutes; check it in App Store Connect.")
   }
 
   private static func printDetails(_ details: [Components.Schemas.StateDetail]?, label: String) {

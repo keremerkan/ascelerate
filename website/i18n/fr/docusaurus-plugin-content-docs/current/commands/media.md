@@ -11,11 +11,14 @@ title: Captures d'écran et aperçus
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean
 ```
 
 Le téléchargement se fait par défaut dans `<bundle-id>-media/`, en utilisant la même structure de dossiers attendue par le téléversement.
 
 `--locale` limite le téléchargement aux localisations indiquées (par ex. `--locale en-US,tr`). Les captures iPhone Duo et les images d'en-tête et de résultats de recherche sont aussi enregistrées.
+
+Si le dossier contient déjà des fichiers, la commande demande d'abord quoi faire : fusionner (les fichiers étrangers au téléchargement restent), nettoyer le dossier, en utiliser un autre ou annuler. Le nettoyage (`--clean`) supprime ces autres fichiers, après les avoir listés et avoir demandé confirmation, et seulement une fois que tout est téléchargé. Avec `--yes`, la commande fusionne et ne nettoie qu'avec `--clean`. Le dossier de départ, le dossier courant et les dépôts Git ne sont jamais nettoyés.
 
 ## Téléverser
 
@@ -171,7 +174,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Sans argument dossier, la commande affiche un rapport de statut en lecture seule. Les ensembles dont tous les éléments sont complets affichent une ligne compacte ; les ensembles avec des éléments bloqués s'étendent pour montrer chaque fichier et son état. Avec un argument dossier, elle propose de retenter les éléments bloqués en les supprimant et en les re-téléversant depuis les fichiers locaux correspondants, en préservant l'ordre de position d'origine.
+Sans argument dossier, la commande affiche un rapport de statut en lecture seule. Les ensembles dont tous les éléments sont complets affichent une ligne compacte ; les ensembles avec des éléments bloqués s'étendent pour montrer chaque fichier et son état. Avec un argument dossier, elle propose de retenter les éléments bloqués en les supprimant et en les re-téléversant depuis les fichiers locaux correspondants, en préservant l'ordre de position d'origine. Le fichier d'un élément bloqué est celui qui porte son nom (ou le nom donné par `media download`), ou celui qui se trouve à sa position si l'ensemble et le dossier contiennent autant de fichiers. Un élément sans correspondance claire est signalé et laissé tel quel.
 
 Une capture compte aussi comme bloquée quand elle apparaît complète mais que son placement dans la bibliothèque de ressources est encore en traitement. App Review refuse une version dans cet état (« Asset is being processed »), et une nouvelle tentative avec le dossier téléverse de nouveau cette capture.
 

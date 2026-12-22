@@ -333,6 +333,18 @@ struct JSONOption: ParsableArguments {
   func activate() { if json { jsonMode = true } }
 }
 
+/// Ends a command that worked through several items: what was done, or under dry run what would
+/// be, and exit 1 when any item failed (writes stopped by a dry run aren't failures).
+func finishItems(_ verb: String, succeeded: Int, failed: Int, notSent: Int) throws {
+  print()
+  if notSent > 0 {
+    print("Dry run complete. \(notSent) would be \(verb)\(failed > 0 ? ", \(failed) failed" : "").")
+  } else {
+    print("Done. \(succeeded) \(verb), \(failed) failed.")
+  }
+  if failed > 0 { throw ExitCode.failure }
+}
+
 /// Finds what a write acts on by its exact name: `find(true)`. Only interactively, when nothing has
 /// exactly that name, does a sole partial match (`find(false)`) count, after the user confirms it
 /// by name; under --yes a partial match is never taken.
@@ -342,6 +354,11 @@ func findForWrite<T>(
   do {
     return try await find(true)
   } catch {
+    // Only "nothing has that name" asks; several of the name, or a failed request, is the answer.
+    switch error {
+      case Profiles.LookupError.notFound, Devices.LookupError.notFound: break
+      default: throw error
+    }
     guard !autoConfirm, !jsonMode, let partial = try? await find(false) else { throw error }
     guard confirm("No \(kind) is named exactly '\(name)'. Use \(describe(partial))? [y/N] ") else { throw error }
     return partial
@@ -423,6 +440,8 @@ func resolveFolder(_ folder: String?, prompt: String) throws -> String {
     }
     return path
   }
+
+  try requireInteractive("The folder or archive is required: pass its path")
 
   // List subdirectories and archive files in the current directory
   let cwd = FileManager.default.currentDirectoryPath
@@ -637,6 +656,8 @@ func resolveFile(_ file: String?, extension ext: String, prompt: String) throws 
     return path
   }
 
+  try requireInteractive("--file is required")
+
   // List matching files in the current directory
   let cwd = FileManager.default.currentDirectoryPath
   let candidates = (try? FileManager.default.contentsOfDirectory(atPath: cwd))?
@@ -670,6 +691,12 @@ func resolveFile(_ file: String?, extension ext: String, prompt: String) throws 
     throw ValidationError("File not found at '\(path)'.")
   }
   return path
+}
+
+/// Refuses, with what to pass instead, where a command would ask which file to use under --yes or
+/// --json.
+func requireInteractive(_ missing: String) throws {
+  if autoConfirm || jsonMode { throw ValidationError("\(missing) (cannot ask with \(nonInteractiveFlag)).") }
 }
 
 /// Prompts for non-empty text input; retries on empty.

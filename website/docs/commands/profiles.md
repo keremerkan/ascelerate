@@ -75,6 +75,8 @@ Without `--to-certs`, each profile gets every certificate that fits its type, no
 
 Expired certificates never go into a reissued profile, with or without `--to-certs`.
 
+A name that several profiles share is refused by `delete` and `reissue`, which list them; pick one from the list the command shows without a name.
+
 ## More options
 
 Options the examples above don't show:

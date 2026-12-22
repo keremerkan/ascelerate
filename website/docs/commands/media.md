@@ -11,11 +11,14 @@ title: Screenshots & Previews
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean
 ```
 
 Downloads to `<bundle-id>-media/` by default, using the same folder structure expected by upload.
 
 `--locale` limits the download to the given locales (e.g. `--locale en-US,tr`). iPhone Duo screenshots and header and search results images are saved too.
+
+A folder that already holds files is asked about first: merge into it (the files that aren't part of the download stay), clean it, use another folder, or cancel. Cleaning (`--clean`) deletes those other files, after listing them and asking, and only once everything has been downloaded. With `--yes` the command merges, and cleans only with `--clean`. The home folder, the current folder and Git repositories are never cleaned.
 
 ## Upload
 
@@ -171,7 +174,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Without a folder argument, the command shows a read-only status report. Sets where all items are complete show a compact one-liner; sets with stuck items expand to show each file and its state. With a folder argument, it prompts to retry stuck items by deleting them and re-uploading from the matching local files, preserving the original position order.
+Without a folder argument, the command shows a read-only status report. Sets where all items are complete show a compact one-liner; sets with stuck items expand to show each file and its state. With a folder argument, it prompts to retry stuck items by deleting them and re-uploading from the matching local files, preserving the original position order. A stuck item's file is the one with its name (or the name `media download` gave it), or the one at its position when the set and the folder hold equally many files. An item without a clear match is named and left as it is.
 
 A screenshot also counts as stuck when it reads complete but its asset library placement is still processing. App Review refuses a version in that state ("Asset is being processed"), and retrying with the folder uploads that screenshot again.
 

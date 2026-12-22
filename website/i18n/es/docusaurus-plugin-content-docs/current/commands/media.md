@@ -11,11 +11,14 @@ title: Capturas y vistas previas
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean
 ```
 
 De forma predeterminada, descarga en `<bundle-id>-media/`, con la misma estructura de carpetas que espera la subida.
 
 `--locale` limita la descarga a los idiomas indicados (por ejemplo, `--locale en-US,tr`). También se guardan las capturas de pantalla de iPhone Duo y las imágenes de cabecera y de resultados de búsqueda.
+
+Si la carpeta ya contiene archivos, el comando pregunta primero: combinar (los archivos que no forman parte de la descarga se quedan), limpiar la carpeta, usar otra o cancelar. La limpieza (`--clean`) elimina esos otros archivos, después de listarlos y pedir confirmación, y solo cuando todo se ha descargado. Con `--yes` el comando combina, y solo limpia con `--clean`. La carpeta de inicio, la carpeta actual y los repositorios Git nunca se limpian.
 
 ## Subir
 
@@ -171,7 +174,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Sin argumento de carpeta, el comando muestra un informe de estado de solo lectura. Los conjuntos cuyos elementos están todos completos se resumen en una sola línea; los que tienen elementos bloqueados se despliegan para mostrar cada archivo y su estado. Con un argumento de carpeta, el comando ofrece reintentar los elementos bloqueados: los elimina y los vuelve a subir desde los archivos locales correspondientes, conservando su posición original.
+Sin argumento de carpeta, el comando muestra un informe de estado de solo lectura. Los conjuntos cuyos elementos están todos completos se resumen en una sola línea; los que tienen elementos bloqueados se despliegan para mostrar cada archivo y su estado. Con un argumento de carpeta, el comando ofrece reintentar los elementos bloqueados: los elimina y los vuelve a subir desde los archivos locales correspondientes, conservando su posición original. El archivo de un elemento bloqueado es el que tiene su nombre (o el nombre que le dio `media download`), o el que está en su posición si el conjunto y la carpeta contienen el mismo número de archivos. Un elemento sin una correspondencia clara se indica y se deja como está.
 
 Una captura de pantalla también cuenta como bloqueada cuando figura como completa pero su ubicación en la biblioteca multimedia sigue en procesamiento. App Review rechaza una versión en ese estado («Asset is being processed»), y el reintento con la carpeta vuelve a subir esa captura de pantalla.
 

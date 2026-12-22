@@ -39,13 +39,18 @@ extension GameCenter {
           }
       }
     }
-    var versions: [String: Version] = [:]
+    var included: [String: Version] = [:]
     for page in pages {
       for case .gameCenterAchievementVersions(let v) in page.included ?? [] {
-        versions[v.id] = Version(id: v.id, version: v.attributes?.version, state: v.attributes?.state)
+        included[v.id] = Version(id: v.id, version: v.attributes?.version, state: v.attributes?.state)
       }
     }
-    return pages.flatMap(\.data).map { achievement($0, versions: versions) }
+    let items = pages.flatMap(\.data)
+    let versions = try await versions(included: included, of: items.map { ($0.id, ($0.relationships?.versions?.data ?? []).map(\.id)) }) {
+      try await client.gameCenterAchievementsV2VersionsGetToManyRelated(path: .init(id: $0), query: .init(limit: 200)).ok.body.json.data
+        .map { Version(id: $0.id, version: $0.attributes?.version, state: $0.attributes?.state) }
+    }
+    return items.map { achievement($0, versions: versions) }
   }
 
   public static func achievement(id: String, client: ASCClient) async throws -> Achievement {

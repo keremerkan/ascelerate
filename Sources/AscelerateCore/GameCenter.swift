@@ -200,6 +200,22 @@ public enum GameCenterImageSize: Sendable {
   }
 }
 
+extension GameCenter {
+  /// The versions of a list's items by ID: the ones that came with the list, and, read on their
+  /// own with `read` (given the item's ID), those of any item whose versions didn't all come. The
+  /// included resources stop at 50 per response on other endpoints, and a missing version would
+  /// make a live item look like one without any.
+  static func versions(
+    included: [String: Version], of items: [(id: String, versionIDs: [String])], read: (_ itemID: String) async throws -> [Version]
+  ) async throws -> [String: Version] {
+    var versions = included
+    for item in items where item.versionIDs.contains(where: { included[$0] == nil }) {
+      for version in try await withTransientRetry({ try await read(item.id) }) { versions[version.id] = version }
+    }
+    return versions
+  }
+}
+
 extension GameCenterItem {
   public static var imageSize: GameCenterImageSize { .squareAtLeast(512) }
 

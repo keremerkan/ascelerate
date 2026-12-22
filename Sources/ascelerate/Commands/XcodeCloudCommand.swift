@@ -346,6 +346,24 @@ struct XcodeCloudCommand: AsyncParsableCommand {
       return patterns.isAny ? "any" : patterns.patterns.map { $0.pattern + ($0.isPrefix ? "*" : "") }.joined(separator: ", ")
     }
 
+    /// A change condition, with "(auto-cancel)" when a newer change cancels a running build.
+    private static func change(_ patterns: XcodeCloud.NamePatterns?, _ autoCancel: Bool?) -> String {
+      text(patterns) + (patterns != nil && autoCancel == true ? " (auto-cancel)" : "")
+    }
+
+    /// Every start condition the workflow has, a line each.
+    static func startConditions(_ edit: XcodeCloud.WorkflowEdit) -> [String] {
+      var lines: [String] = []
+      if let c = edit.branch { lines.append("Branch changes: \(change(c.source, c.autoCancel))") }
+      if let c = edit.tag { lines.append("Tag changes: \(change(c.source, c.autoCancel))") }
+      if let c = edit.pullRequest { lines.append("Pull requests: from \(text(c.source)) into \(change(c.destination, c.autoCancel))") }
+      if edit.hasSchedule { lines.append("Schedule: \(edit.scheduleText ?? "on")") }
+      if let c = edit.manualBranch { lines.append("By hand, branches: \(text(c))") }
+      if let c = edit.manualTag { lines.append("By hand, tags: \(text(c))") }
+      if let c = edit.manualPullRequest { lines.append("By hand, pull requests: from \(text(c.source)) into \(text(c.destination))") }
+      return lines
+    }
+
     /// What a save would change, a line each.
     static func changes(from old: XcodeCloud.WorkflowEdit, to new: XcodeCloud.WorkflowEdit, names: [String: String]) -> [String] {
       var lines: [String] = []
@@ -357,10 +375,6 @@ struct XcodeCloudCommand: AsyncParsableCommand {
       let name = { (id: String?) in id.map { names[$0] ?? $0 } ?? "-" }
       line("Xcode", name(old.xcodeVersionID), name(new.xcodeVersionID))
       line("macOS", name(old.macOSVersionID), name(new.macOSVersionID))
-      // A change condition with "(auto-cancel)" when a newer change cancels a running build.
-      let change = { (patterns: XcodeCloud.NamePatterns?, autoCancel: Bool?) in
-        text(patterns) + (patterns != nil && autoCancel == true ? " (auto-cancel)" : "")
-      }
       line("Branch changes", change(old.branch?.source, old.branch?.autoCancel), change(new.branch?.source, new.branch?.autoCancel))
       line("Tag changes", change(old.tag?.source, old.tag?.autoCancel), change(new.tag?.source, new.tag?.autoCancel))
       line(
@@ -537,15 +551,14 @@ struct XcodeCloudCommand: AsyncParsableCommand {
         guard edit.hasStartCondition else { throw ValidationError("A workflow needs a start condition.") }
         guard !edit.actions.isEmpty else { throw ValidationError("A workflow needs an action (--action).") }
         print("New workflow '\(name)' for \(product.name ?? product.id), a copy of '\(source.name ?? source.id)' with:")
-        let changes = WorkflowOptions.changes(from: original, to: edit, names: versionNames).filter { !$0.hasPrefix("Name:") }
+        let startLabels = ["Branch changes", "Tag changes", "Pull requests", "Schedule", "By hand"]
+        let changes = WorkflowOptions.changes(from: original, to: edit, names: versionNames)
+          .filter { line in !line.hasPrefix("Name:") && !startLabels.contains { line.hasPrefix($0) } }
         for line in changes { print("  \(line)") }
         if !changes.contains(where: { $0.hasPrefix("Actions:") }) { print("  Actions: \(WorkflowOptions.actions(edit.actions))") }
-        // What the copy takes as it is: its start conditions, unless changed above, and its state.
-        let startLabels = ["Branch changes", "Tag changes", "Pull requests", "Schedule", "By hand"]
-        if !changes.contains(where: { line in startLabels.contains { line.hasPrefix($0) } }) {
-          let starts = source.startConditions.map { XcodeCloudCommand.startConditionText($0) }
-          print("  Start conditions (as '\(source.name ?? source.id)'): \(starts.isEmpty ? "none" : starts.joined(separator: "; "))")
-        }
+        // All of them, the copied ones too: an automatic one starts builds from the moment it's made.
+        print("  Start conditions:")
+        for line in WorkflowOptions.startConditions(edit) { print("    \(line)") }
         print(disabled ? "  Turned off" : "  Turned on (starts as its conditions say once created)")
         guard confirm("Create? [y/N] ") else {
           print(yellow("Cancelled."))
@@ -970,6 +983,9 @@ struct XcodeCloudCommand: AsyncParsableCommand {
       @Option(name: .long, help: "Only artifacts of these types, comma-separated (e.g. LOG_BUNDLE,ARCHIVE).")
       var type: String?
 
+      @Flag(name: .shortAndLong, help: "Replace files the folder already holds without asking (with --json they're refused otherwise).")
+      var yes = false
+
       @OptionGroup var jsonOption: JSONOption
 
       private struct Entry: Encodable {
@@ -978,6 +994,7 @@ struct XcodeCloudCommand: AsyncParsableCommand {
       }
 
       func run() async throws {
+        if yes { autoConfirm = true }
         jsonOption.activate()
         let client = try ClientFactory.makeClient()
         let product = try await XcodeCloudCommand.findProduct(product, client: client)
@@ -1006,7 +1023,7 @@ struct XcodeCloudCommand: AsyncParsableCommand {
             let artifact: XcodeCloud.Artifact
             let path: String
           }
-          var saved: [Saved] = []
+          var names: [String] = []
           var used: Swift.Set<String> = []
           for e in entries {
             // Apple's name, as a file in the folder (never a path), unique within this download.
@@ -1020,7 +1037,18 @@ struct XcodeCloudCommand: AsyncParsableCommand {
               n += 1
             }
             used.insert(name.lowercased())
-            let target = URL(filePath: expandPath(try confirmOutputPath(folder.appending(path: name).path(percentEncoded: false), isDirectory: false)))
+            names.append(name)
+          }
+          // JSON output can't ask: files in the way are refused before anything is downloaded.
+          func path(_ name: String) -> String { folder.appending(path: name).path(percentEncoded: false) }
+          let existing = names.filter { FileManager.default.fileExists(atPath: path($0)) }
+          if jsonOption.json, !autoConfirm, !existing.isEmpty {
+            throw ValidationError("\(folder.path(percentEncoded: false)) already holds \(existing.joined(separator: ", ")); pass --yes to replace \(existing.count == 1 ? "it" : "them"), or another folder.")
+          }
+          var saved: [Saved] = []
+          for (e, name) in zip(entries, names) {
+            // With --yes the file is replaced; the line below names it.
+            let target = URL(filePath: autoConfirm ? path(name) : expandPath(try confirmOutputPath(path(name), isDirectory: false)))
             say("Downloading \(target.lastPathComponent)…", terminator: "")
             // On a terminal, the share received so far after the name, redrawn as it grows.
             let showsProgress = isTerminal && !jsonOption.json

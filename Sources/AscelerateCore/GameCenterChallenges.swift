@@ -37,13 +37,18 @@ extension GameCenter {
         }
       }
     }
-    var versions: [String: Version] = [:]
+    var included: [String: Version] = [:]
     for page in pages {
       for case .gameCenterChallengeVersions(let v) in page.included ?? [] {
-        versions[v.id] = Version(id: v.id, version: v.attributes?.version, state: v.attributes?.state)
+        included[v.id] = Version(id: v.id, version: v.attributes?.version, state: v.attributes?.state)
       }
     }
-    return pages.flatMap(\.data).map { c in
+    let items = pages.flatMap(\.data)
+    let versions = try await versions(included: included, of: items.map { ($0.id, ($0.relationships?.versions?.data ?? []).map(\.id)) }) {
+      try await client.gameCenterChallengesVersionsGetToManyRelated(path: .init(id: $0), query: .init(limit: 200)).ok.body.json.data
+        .map { Version(id: $0.id, version: $0.attributes?.version, state: $0.attributes?.state) }
+    }
+    return items.map { c in
       let a = c.attributes
       return Challenge(
         id: c.id, referenceName: a?.referenceName, vendorIdentifier: a?.vendorIdentifier, challengeType: a?.challengeType,

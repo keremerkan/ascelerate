@@ -77,6 +77,14 @@ extension LocalizationMedia {
 
     if let slot {
       guard !isVideo || slot.videoPlacementType != nil else { throw ValidationError("\(slotName ?? "") takes images only.") }
+      // Checked before anything is asked, sent or replaced, as `apps media upload` does.
+      if isVideo {
+        try await AssetLibrary.validateVideo(media, slot: slot)
+      } else {
+        try AssetLibrary.validateSize(of: media, slot: slot)
+        try AssetLibrary.validateAlpha(of: media, liveSpecs: try await AssetLibrary.placementSpecs(
+          type: slot.placementType.rawValue, group: slot.group, client: client).images)
+      }
     } else {
       guard isImage || isVideo else {
         throw ValidationError("Unsupported file type '.\(ext)'. Use png/jpg for screenshots or mp4/mov for previews.")

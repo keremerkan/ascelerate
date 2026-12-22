@@ -269,7 +269,7 @@ struct AppsCommand: AsyncParsableCommand {
         print()
         
         let response = try await client.appStoreVersionsAppStoreVersionLocalizationsGetToManyRelated(
-          path: .init(id: version.id), query: .init(filterLocale: locale.map { [$0] })
+          path: .init(id: version.id), query: .init(filterLocale: locale.map { [$0] }, limit: 200)
         ).ok.body.json
         
         for loc in response.data {
@@ -461,12 +461,12 @@ struct AppsCommand: AsyncParsableCommand {
         
         // Fetch all localizations for this version
         let locsResponse = try await client.appStoreVersionsAppStoreVersionLocalizationsGetToManyRelated(
-          path: .init(id: version.id)
+          path: .init(id: version.id), query: .init(limit: 200)
         ).ok.body.json
         
         let locByLocale = Dictionary(
           locsResponse.data.compactMap { loc in
-            loc.attributes?.locale.map { ($0, loc) }
+            loc.attributes?.locale.map { ($0.lowercased(), loc) }
           },
           uniquingKeysWith: { first, _ in first }
         )
@@ -514,7 +514,7 @@ struct AppsCommand: AsyncParsableCommand {
         var done = 0
         for (locale, fields) in updates.sorted(by: { $0.key < $1.key }) {
           do {
-            try await sendLocale(locale, fields, versionID: versionID, existing: locByLocale[locale], client: client)
+            try await sendLocale(locale, fields, versionID: versionID, existing: locByLocale[locale.lowercased()], client: client)
             done += 1
           } catch where ASCDryRunStop.from(error) == nil {
             // The language that failed is named, and what was sent before it.
@@ -584,7 +584,7 @@ struct AppsCommand: AsyncParsableCommand {
         let version = try await findVersion(appID: app.id, versionString: version, platform: try platformOption.parsed(), client: client)
         
         let locsResponse = try await client.appStoreVersionsAppStoreVersionLocalizationsGetToManyRelated(
-          path: .init(id: version.id)
+          path: .init(id: version.id), query: .init(limit: 200)
         ).ok.body.json
         
         var result: [String: LocaleFields] = [:]
@@ -1229,8 +1229,7 @@ struct AppsCommand: AsyncParsableCommand {
         throw ValidationError("File not found at '\(expandedPath)'.")
       }
       
-      let fileAttrs = try fm.attributesOfItem(atPath: expandedPath)
-      let fileSize = (fileAttrs[.size] as? Int) ?? 0
+      let fileSize = try MediaFile.size(atPath: expandedPath)
       let fileName = (expandedPath as NSString).lastPathComponent
       // Checked before the current file is deleted: a GeoJSON object App Store Connect can read.
       guard fileSize > 0,
@@ -1541,7 +1540,7 @@ struct AppsCommand: AsyncParsableCommand {
           let id: String
           let state: String?
           /// Resolved for active submissions only: APP_STORE_VERSION, IN_APP_PURCHASE,
-          /// SUBSCRIPTION, SUBSCRIPTION_GROUP.
+          /// SUBSCRIPTION, SUBSCRIPTION_GROUP, APP_EVENT, GAME_CENTER_ACHIEVEMENT, …
           let kind: String?
           /// App version string, or the product's name.
           let name: String?
@@ -1558,6 +1557,13 @@ struct AppsCommand: AsyncParsableCommand {
         let items: [Item]
       }
 
+      /// An item's kind (`ReviewSubmissions.Item.kind`) in the raw style the JSON output has:
+      /// `gameCenterAchievementVersion` → GAME_CENTER_ACHIEVEMENT.
+      static func kind(_ relationship: String) -> String {
+        if relationship == "appStoreVersion" { return "APP_STORE_VERSION" }
+        return relationship.replacing(/(Version|V2)$/, with: "").replacing(/[A-Z]/) { "_\($0.output)" }.uppercased()
+      }
+
       func run() async throws {
         jsonOption.activate()
         let client = try ClientFactory.makeClient()
@@ -1565,7 +1571,9 @@ struct AppsCommand: AsyncParsableCommand {
 
         let response = try await client.appsReviewSubmissionsGetToManyRelated(
           path: .init(id: app.id),
-          query: .init(fieldsAppStoreVersions: [.versionString, .appVersionState], include: [.appStoreVersionForReview, .items])
+          query: .init(
+            fieldsAppStoreVersions: [.versionString, .appVersionState], limit: 50,
+            include: [.appStoreVersionForReview, .items], limitItems: 50)
         ).ok.body.json
 
         // Index included items for lookup
@@ -1589,16 +1597,20 @@ struct AppsCommand: AsyncParsableCommand {
           let reviewVersion = submission.relationships?.appStoreVersionForReview?.data
             .flatMap { includedVersions[$0.id] }
           let isActive = attrs?.state.map { activeStates.contains($0) } ?? false
-          let resolved = isActive
-            ? try await ProductVersions.reviewItems(submissionID: submission.id, client: client)
-            : [:]
-          let items = (submission.relationships?.items?.data ?? []).compactMap { ref in
-            includedItems[ref.id].map {
-              let info = resolved[$0.id]
-              return Entry.Item(
-                id: $0.id, state: $0.attributes?.state,
-                kind: info?.kind, name: info?.name, version: info?.version, versionState: info?.versionState
-              )
+          let refs = submission.relationships?.items?.data ?? []
+          let included = refs.compactMap { includedItems[$0.id] }
+          let items: [Entry.Item]
+          if isActive || included.count < refs.count || refs.count >= 50 {
+            // Read on their own: the list includes at most 50 resources, and doesn't say what an
+            // item is.
+            items = try await ReviewSubmissions.items(submissionID: submission.id, builds: false, client: client).map {
+              Entry.Item(
+                id: $0.id, state: $0.state, kind: isActive ? Self.kind($0.kind) : nil, name: isActive ? $0.name : nil,
+                version: isActive ? $0.productVersion : nil, versionState: isActive ? $0.productVersionState : nil)
+            }
+          } else {
+            items = included.map {
+              Entry.Item(id: $0.id, state: $0.attributes?.state, kind: nil, name: nil, version: nil, versionState: nil)
             }
           }
           allEntries.append(Entry(
@@ -1939,7 +1951,7 @@ struct AppsCommand: AsyncParsableCommand {
           query: .init(
             filterState: [.unresolvedIssues],
             fieldsAppStoreVersions: [.versionString, .appVersionState],
-            include: [.appStoreVersionForReview, .items])
+            include: [.appStoreVersionForReview])
         ).ok.body.json
 
         guard let (submission, versionString) = try selectSubmission(
@@ -1949,26 +1961,16 @@ struct AppsCommand: AsyncParsableCommand {
           return
         }
 
-        // Get rejected items from included data
-        let itemRefs = submission.relationships?.items?.data ?? []
-        var rejectedItems: [Components.Schemas.ReviewSubmissionItem] = []
-        if let included = response.included {
-          for ref in itemRefs {
-            for item in included {
-              if case .reviewSubmissionItems(let i) = item,
-                 i.id == ref.id,
-                 i.attributes?.state == "REJECTED" {
-                rejectedItems.append(i)
-              }
-            }
-          }
-        }
-        
+        // Every item, read on its own: the list includes at most 50 resources.
+        let rejectedItems = try await ReviewSubmissions.items(submissionID: submission.id, builds: false, client: client)
+          .filter { $0.state == "REJECTED" }
+
         print("Submission: \(submission.id)")
         print("Platform:   \(submission.attributes?.platform.map { formatState($0) } ?? "—")")
         print("Version:    \(versionString)")
         print("State:      unresolvedIssues")
         print("Items:      \(rejectedItems.count) rejected")
+        for item in rejectedItems { print("  \(formatFieldName(item.kind)): \(item.name ?? "—")") }
         
         if rejectedItems.isEmpty {
           print()
@@ -2596,12 +2598,12 @@ struct AppsCommand: AsyncParsableCommand {
         
         // Fetch all localizations for this app info
         let locsResponse = try await client.appInfosAppInfoLocalizationsGetToManyRelated(
-          path: .init(id: appInfo.id)
+          path: .init(id: appInfo.id), query: .init(limit: 200)
         ).ok.body.json
         
         let locByLocale = Dictionary(
           locsResponse.data.compactMap { loc in
-            loc.attributes?.locale.map { ($0, loc) }
+            loc.attributes?.locale.map { ($0.lowercased(), loc) }
           },
           uniquingKeysWith: { first, _ in first }
         )
@@ -2612,7 +2614,7 @@ struct AppsCommand: AsyncParsableCommand {
         do {
           for (index, (locale, fields)) in ordered.enumerated() {
             current = index
-            guard let localization = locByLocale[locale] else {
+            guard let localization = locByLocale[locale.lowercased()] else {
               guard let name = fields.name else {
                 print("  [\(localeName(locale))] Skipped — locale not found in current localizations for the app and \"name\" is required to create it.")
                 continue
@@ -2690,7 +2692,7 @@ struct AppsCommand: AsyncParsableCommand {
         let appInfo = try await AppInfoCommand.findActiveAppInfo(appID: app.id, client: client)
         
         let locsResponse = try await client.appInfosAppInfoLocalizationsGetToManyRelated(
-          path: .init(id: appInfo.id)
+          path: .init(id: appInfo.id), query: .init(limit: 200)
         ).ok.body.json
         
         var result: [String: AppInfoLocaleFields] = [:]
@@ -3057,9 +3059,12 @@ struct AppsCommand: AsyncParsableCommand {
         }
         
         var failed: [String] = []
+        var notSent = 0
         for change in changes {
           do {
             try await AppAvailability.update(id: change.id, available: change.newValue, client: client)
+          } catch where ASCDryRunStop.from(error) != nil {
+            notSent += 1
           } catch {
             failed.append(change.code)
             print("  Failed to update \(change.code): \(describeError(error))")
@@ -3067,7 +3072,8 @@ struct AppsCommand: AsyncParsableCommand {
         }
         
         print()
-        let succeeded = changes.count - failed.count
+        if notSent > 0 { print("Dry run complete. \(notSent) territor\(notSent == 1 ? "y" : "ies") would be updated.") }
+        let succeeded = changes.count - failed.count - notSent
         if succeeded > 0 {
           success("Updated", "\(succeeded) territory availability\(succeeded == 1 ? "" : " entries").")
         }

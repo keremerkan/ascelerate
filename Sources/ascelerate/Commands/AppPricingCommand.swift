@@ -392,10 +392,12 @@ extension AppsCommand {
           print("None of those territories has a price set by hand.")
           return
         }
+        let prices = schedule.removingManual(territoryIDs: removed)
         try await PricingCommand.save(
           appID: app.id, appName: app.attributes?.name ?? bundleID, base: schedule.baseTerritoryID,
-          prices: schedule.removingManual(territoryIDs: removed),
-          summary: ["Apple's prices in \(removed.count) territor\(removed.count == 1 ? "y" : "ies"): \(removed.count <= 10 ? removed.sorted().joined(separator: ", ") : "")"],
+          prices: prices,
+          summary: ["Apple's prices in \(removed.count) territor\(removed.count == 1 ? "y" : "ies"): \(removed.count <= 10 ? removed.sorted().joined(separator: ", ") : "")"]
+            + changedPriceLines(schedule.pricesChanged(by: prices), in: schedule, replacing: removed),
           client: client)
       }
     }
@@ -448,14 +450,15 @@ extension AppsCommand {
           }
         }
         let currency = try await AppPricing.currencies(client: client)[pricedIn]
+        let prices = schedule.addingTemporary(pricePointIDs: points, from: start, until: end)
         try await PricingCommand.save(
           appID: app.id, appName: app.attributes?.name ?? bundleID, base: schedule.baseTerritoryID,
-          prices: schedule.addingTemporary(pricePointIDs: points, from: start, until: end),
+          prices: prices,
           summary: [
             "Territories: \(points.count <= 10 ? points.keys.sorted().joined(separator: ", ") : "\(points.count)")",
             "Price:       \(PricingCommand.describe(point, currency: currency)) in \(pricedIn)\(chosen.count > 1 ? " (Apple's comparable prices elsewhere)" : "")",
             "From \(start) until \(end)",
-          ],
+          ] + changedPriceLines(schedule.pricesChanged(by: prices), in: schedule, replacing: Swift.Set(points.keys)),
           client: client)
       }
     }
@@ -579,9 +582,16 @@ extension AppsCommand {
           "Set by hand:    \(points.count - 1) other territor\(points.count == 2 ? "y" : "ies")",
         ]
         if !dropped.isEmpty { summary.append("Apple's prices: \(dropped.sorted().joined(separator: ", ")) (not in the file)") }
+        let prices = points.sorted { $0.key < $1.key }.map { AppPricing.NewPrice(pricePointID: $0.value) }
+        if let schedule {
+          // Today's prices end anyway; list only the planned and temporary ones that go.
+          let today = AppPricing.today
+          let laterOnes = schedule.pricesChanged(by: prices).filter { $0.endDate != nil || !$0.applies(on: today) }
+          summary += changedPriceLines(laterOnes, in: schedule, besides: dropped)
+        }
         try await PricingCommand.save(
           appID: app.id, appName: app.attributes?.name ?? bundleID, base: base,
-          prices: points.sorted { $0.key < $1.key }.map { AppPricing.NewPrice(pricePointID: $0.value) },
+          prices: prices,
           summary: summary, client: client)
       }
     }

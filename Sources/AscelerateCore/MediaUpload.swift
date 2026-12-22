@@ -16,8 +16,14 @@ public struct MediaFile: Sendable {
 
   /// Reads a file's name and size from disk.
   public init(path: String) throws {
-    let attributes = try FileManager.default.attributesOfItem(atPath: path)
-    self.init(path: path, fileName: (path as NSString).lastPathComponent, fileSize: (attributes[.size] as? Int) ?? 0)
+    self.init(path: path, fileName: (path as NSString).lastPathComponent, fileSize: try Self.size(atPath: path))
+  }
+
+  /// A file's size; of a link, the size of the file it leads to (`attributesOfItem` gives the
+  /// link's own, and the upload would send only that many bytes).
+  public static func size(atPath path: String) throws -> Int {
+    let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    return try FileManager.default.attributesOfItem(atPath: resolved)[.size] as? Int ?? 0
   }
 }
 
@@ -272,6 +278,7 @@ public func mediaMimeType(for fileName: String) -> String {
   switch ext {
   case "mp4": return "video/mp4"
   case "mov": return "video/quicktime"
+  case "m4v": return "video/x-m4v"
   default: return "application/octet-stream"
   }
 }

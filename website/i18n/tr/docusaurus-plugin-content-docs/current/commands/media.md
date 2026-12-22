@@ -11,11 +11,14 @@ title: Ekran Görüntüleri ve Önizlemeler
 ascelerate apps media download <bundle-id>
 ascelerate apps media download <bundle-id> --folder my-media/ --version 2.1.0
 ascelerate apps media download <bundle-id> --locale en-US,tr
+ascelerate apps media download <bundle-id> --folder my-media/ --clean
 ```
 
 Varsayılan olarak `<bundle-id>-media/` dizinine indirir, yükleme tarafından beklenen aynı klasör yapısını kullanır.
 
 `--locale`, indirmeyi verilen locale'lerle sınırlar (örn. `--locale en-US,tr`). iPhone Duo ekran görüntüleri ile başlık ve arama sonuçları görselleri de kaydedilir.
+
+Klasörde zaten dosya varsa önce sorulur: birleştirme (indirmeye ait olmayan dosyalar kalır), klasörü temizleme, başka bir klasör kullanma veya vazgeçme. Temizleme (`--clean`), bu diğer dosyaları listeleyip onay aldıktan sonra ve ancak her şey indirildiğinde siler. `--yes` ile komut birleştirir; yalnızca `--clean` de verilirse temizler. Ana klasör, geçerli klasör ve Git depoları hiçbir zaman temizlenmez.
 
 ## Yükleme
 
@@ -171,7 +174,7 @@ ascelerate apps media verify <bundle-id> --version 2.1.0
 ascelerate apps media verify <bundle-id> media/
 ```
 
-Klasör argümanı olmadan komut salt okunur bir durum raporu gösterir. Tüm öğeleri tamamlanmış olan setler tek satırlık özet gösterir; takılmış öğeleri olan setler her dosyayı ve durumunu genişleterek gösterir. Klasör argümanı ile takılmış öğeleri silip eşleşen yerel dosyalardan tekrar yüklemeyi teklif eder ve orijinal sıra düzenini korur.
+Klasör argümanı olmadan komut salt okunur bir durum raporu gösterir. Tüm öğeleri tamamlanmış olan setler tek satırlık özet gösterir; takılmış öğeleri olan setler her dosyayı ve durumunu genişleterek gösterir. Klasör argümanı ile takılmış öğeleri silip eşleşen yerel dosyalardan tekrar yüklemeyi teklif eder ve orijinal sıra düzenini korur. Takılmış bir öğenin dosyası, aynı adı (veya `media download` komutunun verdiği adı) taşıyan dosyadır; set ile klasördeki dosya sayısı eşitse aynı sıradaki dosya da kabul edilir. Açık bir eşleşmesi olmayan öğe adıyla bildirilir ve olduğu gibi bırakılır.
 
 Bir ekran görüntüsü tamamlanmış görünse de varlık kitaplığındaki yerleşimi hâlâ işleniyorsa takılmış sayılır. App Review bu durumdaki bir sürümü kabul etmez ("Asset is being processed"); klasörle yeniden denemek o ekran görüntüsünü yeniden yükler.
 

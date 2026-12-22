@@ -283,19 +283,23 @@ extension GameCenterCommand {
         for line in lines { print("  \(line)") }
         let settingsChange = name != nil || options.playStyle != nil || options.minPlayers != nil || options.maxPlayers != nil
           || options.partyCode != nil || options.properties != nil || archived != nil
-        var version: GameCenter.Version?
-        if let fallbackUrl, fallbackUrl != (a.fallbackURL ?? "") {
-          guard let editable = try await GameCenterCommand.editableVersion(of: a, client: client) else { return }
-          version = editable
-        }
-        guard confirm("Save? [y/N] ") else {
+        // The fallback URL is on the version; the other settings are the activity's own.
+        let edit = fallbackUrl != nil && fallbackUrl != (a.fallbackURL ?? "") ? try GameCenterCommand.VersionToEdit(a) : nil
+        let note = edit?.note ?? ""
+        guard confirm("Save\(note.isEmpty ? "" : ", the fallback URL" + note)? [y/N] ") else {
           print(yellow("Cancelled."))
           return
         }
-        if settingsChange { try await GameCenter.updateActivity(id: a.id, settings: settings, client: client) }
-        if let version, let fallbackUrl, !version.id.hasPrefix("DRY-RUN") {
-          try await GameCenter.setActivityFallbackURL(versionID: version.id, url: fallbackUrl, client: client)
+        if settingsChange {
+          _ = try await unlessDryRunStopped { try await GameCenter.updateActivity(id: a.id, settings: settings, client: client) }
         }
+        if let edit, let fallbackUrl {
+          let versionID = try await unlessDryRunStopped { try await edit.make(client: client).id } ?? "DRY-RUN-VERSION"
+          _ = try await unlessDryRunStopped {
+            try await GameCenter.setActivityFallbackURL(versionID: versionID, url: fallbackUrl, client: client)
+          }
+        }
+        if ClientFactory.isDryRun { return }
         print(green("Updated") + " '\(a.displayName)'.")
       }
     }

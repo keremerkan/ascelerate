@@ -548,7 +548,7 @@ public enum Builds {
   /// error (`isTransientError`) says nothing either way, so `failed` gets the error and the next
   /// look follows as usual; any other error ends the polling at once, as does cancelling the
   /// task. After `deadline` it throws the last look's error if that one failed, else `timeout`.
-  static func poll<T>(
+  public static func poll<T>(
     every interval: Duration, until deadline: Date, timeout: any Error, failed: (any Error) -> Void = { _ in },
     _ look: () async throws -> T?
   ) async throws -> T {

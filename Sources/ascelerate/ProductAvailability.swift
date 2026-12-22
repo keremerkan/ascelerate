@@ -132,7 +132,7 @@ func runProductAvailability(
     print("Adding:    \(addedCodes.joined(separator: ", "))")
   }
   if !removedCodes.isEmpty {
-    print("Removing:  \(removesAll ? "all \(removedCodes.count) territories" : removedCodes.joined(separator: ", "))")
+    print("Removing:  \(removesAll ? "all \(removedCodes.count) territories: " : "")\(removedCodes.joined(separator: ", "))")
   }
   if addedCodes.isEmpty && removedCodes.isEmpty && newAvailableInNewFlag == nil
     && (!removesAll || !hasAvailability || currentAvailableInNew == false) {
@@ -141,8 +141,17 @@ func runProductAvailability(
   }
   print("New total available: \(finalList.count) territor\(finalList.count == 1 ? "y" : "ies")")
   if removesAll {
-    print(yellow("This takes \(productID) off sale.")
-      + (inherited == nil ? "" : " To sell it again: --add all --available-in-new-territories true"))
+    // The way back to today's list, which can't be read once it's replaced: "all" only when it is
+    // the app's own.
+    var hint = ""
+    if !currentTerritories.isEmpty {
+      let inNew = currentAvailableInNew ?? true
+      let appTerritories = try? await inherited?()
+      let isAppList = appTerritories.map { Set($0) == Set(currentTerritories) } ?? false
+      hint = " To sell it again as it is now: \(inherited == nil ? "--plan monthly " : "")"
+        + "--add \(isAppList ? "all" : currentTerritories.sorted().joined(separator: ",")) --available-in-new-territories \(inNew)"
+    }
+    print(yellow("This takes \(productID) off sale.") + hint)
   }
   print()
 

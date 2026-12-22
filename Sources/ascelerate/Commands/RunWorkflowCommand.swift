@@ -48,6 +48,8 @@ struct RunWorkflowCommand: AsyncParsableCommand {
     if let file {
       resolvedFile = file
     } else {
+      if yes { autoConfirm = true }
+      try requireInteractive("The workflow file is required: pass its path")
       resolvedFile = try selectWorkflowFile()
     }
     let path = expandPath(resolvedFile)

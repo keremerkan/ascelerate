@@ -984,6 +984,7 @@ private func resolveFilePath(_ file: String?, prompt: String) throws -> String {
   if let f = file {
     filePath = f
   } else {
+    try requireInteractive("The file is required: pass its path, or --latest")
     guard let line = readAnswer(prompt)?.trimmingCharacters(in: .whitespacesAndNewlines),
       !line.isEmpty
     else {

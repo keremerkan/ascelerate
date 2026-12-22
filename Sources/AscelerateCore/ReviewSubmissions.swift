@@ -31,6 +31,9 @@ public enum ReviewSubmissions {
     public let build: String?
     /// An app version item's version ID (its appStoreVersion relationship); nil for other kinds.
     public var appStoreVersionID: String? = nil
+    /// A product's version number and its state (in-app purchases, subscriptions, groups).
+    public var productVersion: Int? = nil
+    public var productVersionState: String? = nil
   }
 
   public struct Submission: Codable, Hashable, Identifiable, Sendable {
@@ -159,7 +162,7 @@ public enum ReviewSubmissions {
                      "SUBSCRIPTION_GROUP": "subscriptionGroupVersion"]
         return Item(
           id: item.id, state: state, kind: kinds[product.kind] ?? product.kind, name: product.name, platform: nil,
-          build: nil)
+          build: nil, productVersion: product.version, productVersionState: product.versionState)
       }
       return Item(id: item.id, state: state, kind: kind(of: relationships), name: nil, platform: nil, build: nil)
     }

@@ -126,7 +126,7 @@ ascelerate apps media upload <app>                            # Interactive pick
 ascelerate apps media upload <app> media/ --replace           # Make sets match the folder: unchanged files stay (checksum), only new/changed ones upload, then reordered
 ascelerate apps media verify <app>                            # Check processing status
 ascelerate apps media verify <app> media/                     # Retry stuck items (incl. screenshots whose asset library placement is stuck processing, which App Review refuses with ASSET_IN_POST_PROCESSING)
-ascelerate apps media prune <app> media/                      # Delete server sets with no matching local folder
+ascelerate apps media prune <app> media/                      # Delete server sets with no matching local folder (only in locales that have a display type folder for the version's platform)
 ascelerate apps media remove <app> PRODUCT_PAGE_HEADER [--locale en-US,tr]   # Remove a header/search image or video, or Duo screenshots (APP_IPHONE_DUO; --previews for Duo previews)
 ascelerate apps media library <app> [--only APP_IPHONE_DUO,PRODUCT_PAGE_HEADER,APP_STORE_SEARCH_RESULTS] [--delete-unused]  # Count library images, list (and delete) unused never-reviewed ones; --only also takes screenshot display types (APP_IPHONE_67, ...) and UNFINISHED_UPLOADS; images <1 h old are kept
 ```
@@ -801,7 +801,7 @@ ascelerate testflight review-info <app>                   # contact + demo accou
 ascelerate testflight eula <app> [--file eula.txt | --text "..."]  # --text "" reverts to Apple's standard
 ```
 
-Build-scoped commands default to the latest non-expired build; pass `--build <number>` (and `--platform` for universal-purchase apps) to target a specific one. What to Test JSON format: `{"en-US": {"whatsNew": "..."}}`.
+Build-scoped commands default to the latest non-expired build; pass `--build <number>` (and `--platform` for universal-purchase apps) to target a specific one. `expire -y` always needs `--build` (expiring can't be undone). What to Test JSON format: `{"en-US": {"whatsNew": "..."}}`.
 
 ### Provisioning
 

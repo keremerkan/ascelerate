@@ -184,7 +184,7 @@ ascelerate apps media prune <bundle-id> media/
 ascelerate apps media prune <bundle-id> media/ --version 2.1.0 --platform ios
 ```
 
-Les langues sans dossier local sont entièrement ignorées : la commande ne nettoie que les langues que le dossier gère. Le dossier d'un type d'affichage compte même s'il est vide, donc un dossier vide conserve son jeu. Avec `--dry-run`, elle liste ce qu'elle supprimerait.
+Les langues sans dossier local, ou sans dossier pour un type d'affichage de la plateforme de la version, sont entièrement ignorées : la commande ne nettoie que les langues que le dossier gère. Le dossier d'un type d'affichage compte même s'il est vide, donc un dossier vide conserve son jeu. Avec `--dry-run`, elle liste ce qu'elle supprimerait.
 
 ## Retirer des images de la bibliothèque de ressources
 

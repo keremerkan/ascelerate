@@ -561,7 +561,7 @@ ascelerate apps media prune <bundle-id> media/
 ascelerate apps media prune <bundle-id> media/ --version 2.1.0 --platform ios
 ```
 
-Locales that have no local folder at all are skipped entirely — the command only prunes within locales the folder actually manages.
+Locales with no local folder, or with none for a display type of the version's platform, are skipped entirely — the command only prunes within locales the folder actually manages.
 
 #### Remove asset library images
 
@@ -1059,7 +1059,7 @@ ascelerate testflight feedback screenshots list <bundle-id>
 ascelerate testflight feedback screenshots download <bundle-id>    # picker; zips screenshots + comment
 ```
 
-Build-scoped commands default to the latest non-expired build; pass `--build <number>` (and `--platform` for universal-purchase apps) to target a specific one. `testers import` reads one tester per line (`email[,first name[,last name]]`), skipping blank lines, `#` comments, and a leading header row.
+Build-scoped commands default to the latest non-expired build; pass `--build <number>` (and `--platform` for universal-purchase apps) to target a specific one. `expire --yes` always needs `--build`, since expiring can't be undone. `testers import` reads one tester per line (`email[,first name[,last name]]`), skipping blank lines, `#` comments, and a leading header row.
 
 ### In-App Purchases
 

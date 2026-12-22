@@ -173,8 +173,9 @@ struct CertsCommand: AsyncParsableCommand {
 
       // Where the files go is settled before the certificate exists: the folder must be there and
       // writable, and the private key is on disk (owner-only) before Apple issues a certificate
-      // that only it can use. Without --output the files are named after the serial number, so
-      // the key waits under a temporary name.
+      // that only it can use. The key waits under a temporary name: without --output the files are
+      // named after the serial number, and with it a key already there is replaced only once the
+      // new certificate exists.
       let fm = FileManager.default
       let base = output.map(expandPath)
       let folder = base.map { ($0 as NSString).deletingLastPathComponent }.flatMap { $0.isEmpty ? nil : $0 } ?? fm.currentDirectoryPath
@@ -187,6 +188,9 @@ struct CertsCommand: AsyncParsableCommand {
       if let base {
         cerPath = expandPath(try confirmOutputPath(rsaKey != nil ? "\(base).cer" : base, isDirectory: false))
         if rsaKey != nil { pemPath = expandPath(try confirmOutputPath("\(base).pem", isDirectory: false)) }
+        for path in [cerPath, pemPath].compactMap({ $0 }) where fm.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue {
+          throw ValidationError("\(path) is a folder; give a file name with --output.")
+        }
       }
 
       print()
@@ -198,7 +202,9 @@ struct CertsCommand: AsyncParsableCommand {
 
       var keyPath: String?
       if let rsaKey {
-        let path = pemPath ?? (folder as NSString).appendingPathComponent("ascelerate-key-\(UUID().uuidString).pem")
+        // Beside its final place, so that it can be renamed there.
+        let keyFolder = pemPath.map { ($0 as NSString).deletingLastPathComponent } ?? folder
+        let path = (keyFolder as NSString).appendingPathComponent("ascelerate-key-\(UUID().uuidString).pem")
         try Self.writePrivate(Data(rsaKey.pemRepresentation.utf8), to: path)
         keyPath = path
       }
@@ -220,10 +226,15 @@ struct CertsCommand: AsyncParsableCommand {
 
       // The key's final name, now that the serial number is known.
       let name = created.serialNumber ?? created.id
-      if let path = keyPath, pemPath == nil {
-        let named = (folder as NSString).appendingPathComponent("\(name).pem")
-        if !fm.fileExists(atPath: named), (try? fm.moveItem(atPath: path, toPath: named)) != nil {
-          keyPath = named
+      if let path = keyPath {
+        if let pemPath {
+          keyPath = Self.replaceKey(at: pemPath, with: path)
+          if keyPath != pemPath { print(yellow("Note:") + " Couldn't rename the private key to \(pemPath); it stays under its temporary name.") }
+        } else {
+          let named = (folder as NSString).appendingPathComponent("\(name).pem")
+          if !fm.fileExists(atPath: named), (try? fm.moveItem(atPath: path, toPath: named)) != nil {
+            keyPath = named
+          }
         }
       }
       if let keyPath { print("  Private key:   \(keyPath)") }
@@ -266,16 +277,16 @@ struct CertsCommand: AsyncParsableCommand {
       }
     }
 
-    /// Writes data readable by its owner only (0600), as the project keeps key files.
+    /// Puts the new key in `path`'s place in one step, so the old key there is never gone without
+    /// the new one. Returns where the key is: `path`, or where it was when it couldn't be moved.
+    static func replaceKey(at path: String, with newKey: String) -> String {
+      rename(newKey, path) == 0 ? path : newKey
+    }
+
+    /// Writes data to a new file readable by its owner only (0600), as the project keeps key files.
     static func writePrivate(_ data: Data, to path: String) throws {
-      let fm = FileManager.default
-      var isDirectory: ObjCBool = false
-      if fm.fileExists(atPath: path, isDirectory: &isDirectory) {
-        guard !isDirectory.boolValue else { throw ValidationError("\(path) is a folder; give a file name with --output.") }
-        try fm.removeItem(atPath: path)
-      }
       // Created 0600 by open itself (createFile writes the data before setting the mode); O_EXCL
-      // refuses a file that appeared since, a link included.
+      // refuses a file that is already there, a link included.
       let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
       guard fd >= 0 else { throw ValidationError("Couldn't write \(path): \(String(cString: strerror(errno))).") }
       let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -283,7 +294,7 @@ struct CertsCommand: AsyncParsableCommand {
         try handle.write(contentsOf: data)
         try handle.close()
       } catch {
-        try? fm.removeItem(atPath: path)
+        try? FileManager.default.removeItem(atPath: path)
         throw ValidationError("Couldn't write \(path): \(describeError(error)).")
       }
     }

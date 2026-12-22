@@ -426,6 +426,12 @@ struct ProfilesCommand: AsyncParsableCommand {
       if autoConfirm && name == nil && !all && !allInvalid {
         throw ValidationError("Profile name, --all, or --all-invalid is required when using --yes.")
       }
+      // An empty list (an unset variable in a script) would delete the profiles and ask for new
+      // ones without certificates.
+      let certIdentifiers = toCerts?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      if let certIdentifiers, certIdentifiers.isEmpty {
+        throw ValidationError("--to-certs names no certificate. Leave it out to use every certificate that fits.")
+      }
 
       let client = try ClientFactory.makeClient()
 
@@ -481,11 +487,7 @@ struct ProfilesCommand: AsyncParsableCommand {
       // profile's fitting ones. Devices: each profile's own enabled ones, or every enabled device,
       // as far as they fit its type. All of it is settled before any profile is deleted.
       let allCerts = try await Certificates.list(client: client)
-      var explicitCerts: [Certificates.Certificate]?
-      if let toCerts {
-        let identifiers = toCerts.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        explicitCerts = try identifiers.map { try Self.certificate($0, in: allCerts) }
-      }
+      let explicitCerts = try certIdentifiers?.map { try Self.certificate($0, in: allCerts) }
       let enabledDevices = allDevices && targets.contains(where: \.needsDevices)
         ? try await Devices.list(statuses: ["ENABLED"], client: client) : []
 

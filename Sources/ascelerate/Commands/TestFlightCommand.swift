@@ -1090,6 +1090,10 @@ struct TestFlightCommand: AsyncParsableCommand {
 
     func run() async throws {
       if yes { autoConfirm = true }
+      // Expiring can't be undone, so nothing picks the build unseen (Kerem, 2026-11-26).
+      if autoConfirm && (buildOptions.build ?? "").isEmpty {
+        throw ValidationError("--build is required when using --yes: expiring a build can't be undone.")
+      }
       let client = try ClientFactory.makeClient()
       let app = try await findApp(bundleID: bundleID, client: client)
       let resolved = try await buildOptions.resolve(appID: app.id, client: client)

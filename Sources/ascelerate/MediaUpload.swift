@@ -183,6 +183,32 @@ func filterPlan(_ plan: MediaUploadPlan, platform: Platform?) -> (plan: MediaUpl
   )
 }
 
+/// The screenshot and preview set types a media folder manages, by lowercased locale, for `prune`.
+/// A display type's folder counts when it's there, whatever it holds (only previews, or nothing
+/// yet), as upload and verify leave an empty part alone. Only folders named as a display type of
+/// `platform` count: a locale with none (another platform's, a stray folder, asset library slots
+/// alone) isn't in the result, and prune leaves it alone.
+func localSetTypes(in root: String, platform: Platform?) -> [String: (screenshots: Set<String>, previews: Set<String>)] {
+  let fm = FileManager.default
+  var types: [String: (screenshots: Set<String>, previews: Set<String>)] = [:]
+  for locale in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where !locale.hasPrefix(".") {
+    let localePath = (root as NSString).appendingPathComponent(locale)
+    for folder in (try? fm.contentsOfDirectory(atPath: localePath)) ?? [] {
+      var isDirectory: ObjCBool = false
+      guard ASCEnum.ScreenshotDisplayType(rawValue: folder) != nil,
+        platform == nil || platformForDisplayType(folder) == platform,
+        fm.fileExists(atPath: (localePath as NSString).appendingPathComponent(folder), isDirectory: &isDirectory),
+        isDirectory.boolValue
+      else { continue }
+      types[locale.lowercased(), default: ([], [])].screenshots.insert(folder)
+      if let preview = AssetLibrary.previewType(of: folder) {
+        types[locale.lowercased(), default: ([], [])].previews.insert(preview.rawValue)
+      }
+    }
+  }
+  return types
+}
+
 // MARK: - Upload Helpers
 
 /// Live byte progress for an upload, drawn in place after whatever the current line shows and
@@ -1688,7 +1714,8 @@ extension AppsCommand {
           Compares the version's screenshot and app preview sets against a local media
           folder and deletes the sets with no corresponding locale/display-type folder —
           e.g. stale sets for screen sizes you no longer ship (`--replace` on upload
-          never touches those). Locales without a local folder are left untouched.
+          never touches those). Locales without a local display type folder for the
+          version's platform are left untouched.
           """
       )
 
@@ -1730,27 +1757,7 @@ extension AppsCommand {
             "No media in '\(expandPath(folderPath))' matches this \(versionPlatform.map { formatState($0.rawValue) } ?? "?") version's platform.")
         }
 
-        // Which display types exist locally, per locale (lowercased for matching): a display type's
-        // folder counts when it's there, whatever it holds (only previews, or nothing yet), as
-        // upload and verify leave an empty part alone. A locale counts when it has such folders.
-        var localScreenshotTypes: [String: Set<String>] = [:]
-        var localPreviewTypes: [String: Set<String>] = [:]
-        let fm = FileManager.default
-        let root = expandPath(folderPath)
-        for localeName in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where !localeName.hasPrefix(".") {
-          let localePath = (root as NSString).appendingPathComponent(localeName)
-          for folder in (try? fm.contentsOfDirectory(atPath: localePath)) ?? [] where !folder.hasPrefix(".") {
-            var isDirectory: ObjCBool = false
-            guard fm.fileExists(atPath: (localePath as NSString).appendingPathComponent(folder), isDirectory: &isDirectory),
-              isDirectory.boolValue
-            else { continue }
-            let key = localeName.lowercased()
-            localScreenshotTypes[key, default: []].insert(folder)
-            if let preview = AssetLibrary.previewType(of: folder) {
-              localPreviewTypes[key, default: []].insert(preview.rawValue)
-            }
-          }
-        }
+        let local = localSetTypes(in: expandPath(folderPath), platform: versionPlatform)
 
         struct OrphanSet {
           let locale: String
@@ -1771,8 +1778,9 @@ extension AppsCommand {
         for loc in locsResponse.data {
           guard let locale = loc.attributes?.locale else { continue }
           let key = locale.lowercased()
-          // A locale with no local folder is not managed by this folder — leave it alone.
-          guard localScreenshotTypes[key] != nil || localPreviewTypes[key] != nil else {
+          // A locale without a display type folder of this platform isn't managed by this folder:
+          // leave it alone.
+          guard let localTypes = local[key] else {
             skippedLocales.append(locale)
             continue
           }
@@ -1782,7 +1790,7 @@ extension AppsCommand {
             // library) are not managed by a media folder — never offer to delete them.
             guard let raw = set.attributes?.screenshotDisplayType,
                   ASCEnum.ScreenshotDisplayType(rawValue: raw) != nil else { continue }
-            if localScreenshotTypes[key]?.contains(raw) != true {
+            if !localTypes.screenshots.contains(raw) {
               let assets = try await LocalizationMedia.screenshots(setID: set.id, client: ascClient)
               orphans.append(OrphanSet(
                 locale: locale, typeName: raw, kind: "Screenshots",
@@ -1792,7 +1800,7 @@ extension AppsCommand {
 
           for set in try await LocalizationMedia.previewSets(on: .versionLocalization(loc.id), client: ascClient) {
             guard let raw = set.attributes?.previewType, ASCEnum.PreviewType(rawValue: raw) != nil else { continue }
-            if localPreviewTypes[key]?.contains(raw) != true {
+            if !localTypes.previews.contains(raw) {
               let assets = try await LocalizationMedia.previews(setID: set.id, client: ascClient)
               orphans.append(OrphanSet(
                 locale: locale, typeName: raw, kind: "Previews",
@@ -1802,7 +1810,7 @@ extension AppsCommand {
         }
 
         if !skippedLocales.isEmpty {
-          print("Skipping locale\(skippedLocales.count == 1 ? "" : "s") with no local folder: \(skippedLocales.sorted().joined(separator: ", "))")
+          print("Skipping locale\(skippedLocales.count == 1 ? "" : "s") with no local display type folder for this platform: \(skippedLocales.sorted().joined(separator: ", "))")
           print()
         }
 

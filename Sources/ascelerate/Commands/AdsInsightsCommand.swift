@@ -497,12 +497,17 @@ extension AdsCommand {
         }
         for e in targets {
           let context = try Ads.context(ads)
+          // Apple wants the amount to set, not only the recommendation (REQUIRED_VALUE without it,
+          // though its schema calls it optional).
+          let amount = e.recommended.flatMap { money in
+            money.currency.map { Components.Schemas.RecommendationMoney(amount: money.amount, currency: $0) }
+          }
           // Under dry run every request is shown, not only the first.
           guard let (failure, states) = try await unlessDryRunStopped({ () -> (Components.Schemas.RecommendationResponseError?, [String]) in
             switch (e.kind == "DAILY_BUDGET", apply) {
             case (true, true):
               let answer = try await client.applyDailyBudgetRecommendations(
-                headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
+                headers: .init(xApContext: context), body: .json([.init(id: e.id, appliedDailyBudget: amount, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
               ).ok.body.json
               return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (true, false):
@@ -512,7 +517,7 @@ extension AdsCommand {
               return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (false, true):
               let answer = try await client.applyTargetCpaRecommendations(
-                headers: .init(xApContext: context), body: .json([.init(id: e.id, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
+                headers: .init(xApContext: context), body: .json([.init(id: e.id, appliedTargetCPA: amount, promotedObjectId: e.appId, promotedObjectType: "APPSTORE_APP")])
               ).ok.body.json
               return (answer.value1.error, answer.value2.result?.compactMap { $0.state?.rawValue } ?? [])
             case (false, false):
@@ -524,7 +529,11 @@ extension AdsCommand {
           }) else { continue }
           // The answer is a list with a place for an error: HTTP 200 alone doesn't say it was done.
           if let failure {
-            throw ValidationError("Apple Ads refused \(e.label): \([failure.code, failure.message].compactMap { $0 }.joined(separator: " — "))")
+            // Seen live: neither code nor message, the reason only in the details.
+            var reasons = [[failure.code, failure.message]] + (failure.details ?? []).map { [$0.code, $0.message] }
+            reasons = reasons.filter { $0.contains { $0?.isEmpty == false } }
+            let text = reasons.map { $0.compactMap { $0 }.joined(separator: ": ") }.joined(separator: "; ")
+            throw ValidationError("Apple Ads refused \(e.label): \(text.isEmpty ? "it gave no reason" : text)")
           }
           if let state = states.first(where: { $0 != done.uppercased() }) {
             throw ValidationError("\(e.label) wasn't \(done.lowercased()): Apple Ads lists it as \(formatState(state)).")
